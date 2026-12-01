@@ -1,0 +1,663 @@
+// 云端同步（Route B）：直读 flux-panel 转发列表，勾选后一键同步到云端。
+// 全程手动触发，没有定时任务；对 x-ui 面板只读，不改任何入站配置。
+import { useEffect, useMemo, useState } from "react";
+import { trpc } from "@/lib/trpc";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { toast } from "sonner";
+import {
+  Check,
+  ChevronDown,
+  CloudUpload,
+  Copy,
+  Loader2,
+  RefreshCw,
+  Settings2,
+  X,
+} from "lucide-react";
+
+type GroupingMode = "auto" | "manual";
+
+export default function CloudSync() {
+  const utils = trpc.useUtils();
+
+  // ─── 同步设置 ──────────────────────────────────────────────────────────
+  const { data: savedSettings, isLoading: settingsLoading } = trpc.admin.getSyncSettings.useQuery();
+  const [fluxBaseUrl, setFluxBaseUrl] = useState("");
+  const [fluxUsername, setFluxUsername] = useState("");
+  const [fluxPassword, setFluxPassword] = useState("");
+  const [xuiUsername, setXuiUsername] = useState("");
+  const [xuiPassword, setXuiPassword] = useState("");
+  const [xuiPanelPort, setXuiPanelPort] = useState("");
+  const [settingsTouched, setSettingsTouched] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInit, setSettingsInit] = useState(false);
+  const [testPanelIp, setTestPanelIp] = useState("");
+
+  // 设置加载完成后填入表单（只填一次，避免覆盖用户正在编辑的内容）
+  useEffect(() => {
+    if (savedSettings && !settingsInit) {
+      setFluxBaseUrl(savedSettings["flux_base_url"] || "");
+      setFluxUsername(savedSettings["flux_username"] || "");
+      setFluxPassword(savedSettings["flux_password"] || "");
+      setXuiUsername(savedSettings["xui_username"] || "");
+      setXuiPassword(savedSettings["xui_password"] || "");
+      setXuiPanelPort(savedSettings["xui_panel_port"] || "");
+      setSettingsInit(true);
+    }
+  }, [savedSettings, settingsInit]);
+
+  const saveSettings = trpc.admin.updateSyncSettings.useMutation({
+    onSuccess: () => {
+      toast.success("同步设置已保存");
+      setSettingsTouched(false);
+      utils.admin.getSyncSettings.invalidate();
+    },
+    onError: (err) => toast.error(`保存失败：${err.message}`),
+  });
+
+  const testConn = trpc.admin.testSyncConnections.useMutation({
+    onError: (err) => toast.error(`测试失败：${err.message}`),
+  });
+
+  // ─── 转发列表 ──────────────────────────────────────────────────────────
+  const forwardsQuery = trpc.admin.listCloudForwards.useQuery(undefined, { enabled: false });
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [collapsedTunnels, setCollapsedTunnels] = useState<Set<string>>(new Set());
+
+  const forwards = forwardsQuery.data?.forwards ?? [];
+  const groupedForwards = useMemo(() => {
+    const map = new Map<string, typeof forwards>();
+    for (const f of forwards) {
+      const key = f.tunnelName || "未分组";
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(f);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0], "zh-CN"));
+  }, [forwards]);
+
+  const selectableIds = useMemo(
+    () => forwards.filter((f) => !f.mappingError).map((f) => f.id),
+    [forwards]
+  );
+
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleTunnel = (tunnelName: string) => {
+    const ids = (groupedForwards.find(([k]) => k === tunnelName)?.[1] ?? [])
+      .filter((f) => !f.mappingError)
+      .map((f) => f.id);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = ids.length > 0 && ids.every((id) => next.has(id));
+      if (allSelected) ids.forEach((id) => next.delete(id));
+      else ids.forEach((id) => next.add(id));
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelectedIds((prev) =>
+      prev.size === selectableIds.length ? new Set() : new Set(selectableIds)
+    );
+  };
+
+  // ─── 执行同步 ──────────────────────────────────────────────────────────
+  const [syncResult, setSyncResult] = useState<{
+    batchId: string;
+    results: Array<{
+      forwardId: number;
+      name: string;
+      tunnelName: string;
+      panelIp: string;
+      inboundPort: number;
+      accelerateIp: string;
+      acceleratePort: number;
+      inboundId?: number;
+      protocol?: string;
+      status: string;
+      vmessLink?: string | null;
+      clashLink?: string | null;
+      recordId?: number;
+      error?: string;
+      warning?: string;
+    }>;
+    summary: { total: number; success: number; failed: number; skipped: number };
+  } | null>(null);
+
+  const runSync = trpc.admin.runCloudSync.useMutation({
+    onSuccess: (data) => {
+      setSyncResult(data);
+      setGroupingDone(null);
+      utils.admin.getStats.invalidate();
+      utils.admin.getRecords.invalidate();
+      toast.success(`同步完成：成功 ${data.summary.success} / 失败 ${data.summary.failed} / 跳过 ${data.summary.skipped}`);
+    },
+    onError: (err) => toast.error(`同步失败：${err.message}`),
+  });
+
+  const syncedRecordIds = useMemo(
+    () =>
+      (syncResult?.results ?? [])
+        .filter((r) => r.status === "success" && r.recordId)
+        .map((r) => r.recordId as number),
+    [syncResult]
+  );
+
+  // ─── 分组步骤 ──────────────────────────────────────────────────────────
+  const [groupingMode, setGroupingMode] = useState<GroupingMode>("auto");
+  const [manualGroupId, setManualGroupId] = useState<string>("new");
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [groupingDone, setGroupingDone] = useState<{
+    groups: Array<{ groupId: number; customerName: string; groupToken: string; count: number }>;
+    unmatchedRecordIds: number[];
+  } | null>(null);
+
+  const { data: groups = [] } = trpc.admin.getGroups.useQuery();
+  const applyGrouping = trpc.admin.applySyncGrouping.useMutation({
+    onSuccess: (data) => {
+      setGroupingDone(data);
+      utils.admin.getGroups.invalidate();
+      utils.admin.getStats.invalidate();
+      utils.admin.getRecords.invalidate();
+      toast.success("分组完成");
+    },
+    onError: (err) => toast.error(`分组失败：${err.message}`),
+  });
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("已复制");
+    } catch {
+      toast.error("复制失败");
+    }
+  };
+
+  const statusBadge = (status: string) => {
+    if (status === "success") return <Badge>成功</Badge>;
+    if (status === "failed") return <Badge variant="destructive">失败</Badge>;
+    return <Badge variant="secondary">跳过</Badge>;
+  };
+
+  return (
+    <div className="p-6 space-y-4 max-w-5xl">
+      <div>
+        <h2 className="text-2xl font-bold">云端同步</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          直接读取 flux-panel 转发列表，勾选后一键同步到云端。对 x-ui 面板只读，不修改任何入站配置；全程手动触发，没有定时任务。
+        </p>
+      </div>
+
+      {/* ── 同步设置 ── */}
+      <Card className="border-white/10 bg-white/5">
+        <CardHeader
+          className="cursor-pointer select-none"
+          onClick={() => setSettingsOpen((v) => !v)}
+        >
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Settings2 className="w-4 h-4" />
+            同步设置
+            <span className="text-xs font-normal text-muted-foreground">
+              {settingsLoading ? "加载中..." : "面板账号密码只存放在数据库中"}
+            </span>
+            <ChevronDown className={`w-4 h-4 ml-auto transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
+          </CardTitle>
+        </CardHeader>
+        {settingsOpen && (
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>flux-panel 地址</Label>
+                <Input
+                  value={fluxBaseUrl}
+                  onChange={(e) => { setFluxBaseUrl(e.target.value); setSettingsTouched(true); }}
+                  placeholder="https://panel.trunion.cc"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>flux-panel 账号</Label>
+                <Input
+                  value={fluxUsername}
+                  onChange={(e) => { setFluxUsername(e.target.value); setSettingsTouched(true); }}
+                  placeholder="beike"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>flux-panel 密码</Label>
+                <Input
+                  type="password"
+                  value={fluxPassword}
+                  onChange={(e) => { setFluxPassword(e.target.value); setSettingsTouched(true); }}
+                  autoComplete="new-password"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>x-ui 面板账号（统一）</Label>
+                <Input
+                  value={xuiUsername}
+                  onChange={(e) => { setXuiUsername(e.target.value); setSettingsTouched(true); }}
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>x-ui 面板密码（统一）</Label>
+                <Input
+                  type="password"
+                  value={xuiPassword}
+                  onChange={(e) => { setXuiPassword(e.target.value); setSettingsTouched(true); }}
+                  autoComplete="new-password"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>x-ui 面板访问端口</Label>
+                <Input
+                  value={xuiPanelPort}
+                  onChange={(e) => { setXuiPanelPort(e.target.value); setSettingsTouched(true); }}
+                  placeholder="43210（留空默认 43210）"
+                  inputMode="numeric"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>测试面板 IP（可选，留空测第一个转发）</Label>
+                <Input
+                  value={testPanelIp}
+                  onChange={(e) => setTestPanelIp(e.target.value)}
+                  placeholder="例如：92.38.167.24"
+                  autoComplete="off"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 flex-wrap">
+              <Button
+                size="sm"
+                disabled={!settingsTouched || saveSettings.isPending}
+                onClick={() =>
+                  saveSettings.mutate({
+                    flux_base_url: fluxBaseUrl,
+                    flux_username: fluxUsername,
+                    flux_password: fluxPassword,
+                    xui_username: xuiUsername,
+                    xui_password: xuiPassword,
+                    xui_panel_port: xuiPanelPort,
+                  })
+                }
+              >
+                {saveSettings.isPending ? "保存中..." : "保存设置"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={testConn.isPending}
+                onClick={() => testConn.mutate({ panelIp: testPanelIp.trim() || undefined })}
+              >
+                {testConn.isPending ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                    测试中...
+                  </>
+                ) : (
+                  "测试连接"
+                )}
+              </Button>
+            </div>
+
+            {testConn.data && (
+              <div className="space-y-2 text-sm">
+                <div className={`flex items-start gap-2 p-3 rounded-lg ${testConn.data.flux.ok ? "bg-emerald-500/10" : "bg-red-500/10"}`}>
+                  {testConn.data.flux.ok ? (
+                    <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  ) : (
+                    <X className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <p className="font-medium">flux-panel：{testConn.data.flux.ok ? "登录成功" : `失败：${testConn.data.flux.error}`}</p>
+                    <p className="text-muted-foreground text-xs mt-0.5">
+                      耗时 {testConn.data.flux.ms}ms
+                      {testConn.data.flux.forwardCount !== undefined && ` · 转发 ${testConn.data.flux.forwardCount} 条`}
+                    </p>
+                  </div>
+                </div>
+                <div className={`flex items-start gap-2 p-3 rounded-lg ${testConn.data.xui.ok ? "bg-emerald-500/10" : testConn.data.xui.skipped ? "bg-white/5" : "bg-red-500/10"}`}>
+                  {testConn.data.xui.ok ? (
+                    <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  ) : (
+                    <X className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <p className="font-medium">
+                      x-ui 面板{testConn.data.xui.panelIp ? `（${testConn.data.xui.panelIp}）` : ""}：
+                      {testConn.data.xui.ok ? "登录成功" : testConn.data.xui.error}
+                    </p>
+                    <p className="text-muted-foreground text-xs mt-0.5">
+                      耗时 {testConn.data.xui.ms}ms
+                      {testConn.data.xui.inboundCount !== undefined && ` · 入站 ${testConn.data.xui.inboundCount} 个`}
+                      {testConn.data.xui.ok && " · 已证明 Render 可直连该面板"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        )}
+      </Card>
+
+      {/* ── 转发列表 ── */}
+      <Card className="border-white/10 bg-white/5">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <CloudUpload className="w-4 h-4" />
+            转发列表
+            <span className="text-xs font-normal text-muted-foreground">
+              {forwards.length > 0 ? `共 ${forwards.length} 条，已选 ${selectedIds.size} 条` : "从 flux-panel 拉取"}
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={forwardsQuery.isFetching}
+              onClick={() => {
+                setSyncResult(null);
+                setGroupingDone(null);
+                setSelectedIds(new Set());
+                forwardsQuery.refetch();
+              }}
+            >
+              {forwardsQuery.isFetching ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                  拉取中...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4 mr-1.5" />
+                  拉取转发列表
+                </>
+              )}
+            </Button>
+            {forwards.length > 0 && (
+              <>
+                <Button size="sm" variant="outline" onClick={toggleAll}>
+                  {selectedIds.size === selectableIds.length && selectableIds.length > 0 ? "取消全选" : "全选"}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={selectedIds.size === 0 || runSync.isPending}
+                  onClick={() => runSync.mutate({ forwardIds: Array.from(selectedIds) })}
+                >
+                  {runSync.isPending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                      同步中...
+                    </>
+                  ) : (
+                    `开始同步（${selectedIds.size}）`
+                  )}
+                </Button>
+              </>
+            )}
+          </div>
+
+          {forwardsQuery.isError && (
+            <p className="text-sm text-red-400">
+              拉取失败：{forwardsQuery.error.message}（请先检查同步设置中的 flux-panel 账号密码）
+            </p>
+          )}
+
+          {forwards.length === 0 && !forwardsQuery.isFetching && !forwardsQuery.isError && (
+            <p className="text-sm text-muted-foreground">点击「拉取转发列表」，从 flux-panel 读取转发数据。</p>
+          )}
+
+          {groupedForwards.map(([tunnelName, items]) => {
+            const selectable = items.filter((f) => !f.mappingError);
+            const allChecked = selectable.length > 0 && selectable.every((f) => selectedIds.has(f.id));
+            const collapsed = collapsedTunnels.has(tunnelName);
+            return (
+              <div key={tunnelName} className="rounded-xl border border-white/10 overflow-hidden">
+                <div className="flex items-center gap-3 px-4 py-3 bg-white/5 border-b border-white/10">
+                  <Checkbox
+                    checked={allChecked}
+                    onCheckedChange={() => toggleTunnel(tunnelName)}
+                  />
+                  <button
+                    className="font-semibold text-sm flex-1 text-left"
+                    onClick={() =>
+                      setCollapsedTunnels((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(tunnelName)) next.delete(tunnelName);
+                        else next.add(tunnelName);
+                        return next;
+                      })
+                    }
+                  >
+                    {tunnelName}
+                  </button>
+                  <span className="text-xs text-muted-foreground">{items.length} 条转发</span>
+                  <ChevronDown className={`w-4 h-4 transition-transform ${collapsed ? "" : "rotate-180"}`} />
+                </div>
+                {!collapsed && (
+                  <div className="divide-y divide-white/5">
+                    {items.map((f) => (
+                      <label
+                        key={f.id}
+                        className={`flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-white/5 ${
+                          f.mappingError ? "opacity-60" : ""
+                        }`}
+                      >
+                        <Checkbox
+                          checked={selectedIds.has(f.id)}
+                          disabled={!!f.mappingError}
+                          onCheckedChange={() => toggleOne(f.id)}
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium text-sm">{f.name}</span>
+                            <span className="text-xs font-mono text-muted-foreground">
+                              {f.accelerateIp ? `${f.accelerateIp}:${f.acceleratePort}` : `:${f.acceleratePort}`}
+                            </span>
+                            {f.status !== 1 && (
+                              <Badge variant="outline" className="text-xs">已暂停</Badge>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-0.5 font-mono">
+                            面板 {f.panelIp || "-"}:{f.inboundPort || "-"} · 入站端口 {f.inPort}
+                          </div>
+                          {f.mappingError && (
+                            <div className="text-xs text-red-400 mt-1">{f.mappingError}</div>
+                          )}
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      {/* ── 同步结果 ── */}
+      {syncResult && (
+        <Card className="border-white/10 bg-white/5">
+          <CardHeader>
+            <CardTitle className="text-base">
+              同步结果
+              <span className="text-xs font-normal text-muted-foreground ml-2">
+                共 {syncResult.summary.total} 条 · 成功 {syncResult.summary.success} · 失败 {syncResult.summary.failed} · 跳过 {syncResult.summary.skipped}
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {syncResult.results.map((r) => (
+                <div key={r.forwardId} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 text-sm">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium">{r.name || `转发 #${r.forwardId}`}</span>
+                      <span className="text-xs font-mono text-muted-foreground">
+                        {r.accelerateIp ? `${r.accelerateIp}:${r.acceleratePort}` : "-"}
+                      </span>
+                      {statusBadge(r.status)}
+                    </div>
+                    {r.error && <div className="text-xs text-red-400 mt-1">{r.error}</div>}
+                    {r.warning && <div className="text-xs text-amber-400 mt-1">{r.warning}</div>}
+                    {r.status === "success" && (
+                      <div className="text-xs text-muted-foreground mt-1">
+                        入站 ID {r.inboundId} · {r.protocol?.toUpperCase() || "-"}
+                        {r.vmessLink ? " · 链接已生成" : " · 未生成链接"}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── 分组步骤 ── */}
+      {syncResult && syncedRecordIds.length > 0 && !groupingDone && (
+        <Card className="border-white/10 bg-white/5">
+          <CardHeader>
+            <CardTitle className="text-base">分组（{syncedRecordIds.length} 条已同步记录）</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex rounded-lg border border-white/10 overflow-hidden w-fit">
+              <button
+                onClick={() => setGroupingMode("auto")}
+                className={`px-4 py-2 text-sm transition-colors ${
+                  groupingMode === "auto" ? "bg-primary text-primary-foreground font-medium" : "hover:bg-white/5 text-muted-foreground"
+                }`}
+              >
+                自动匹配
+              </button>
+              <button
+                onClick={() => setGroupingMode("manual")}
+                className={`px-4 py-2 text-sm transition-colors ${
+                  groupingMode === "manual" ? "bg-primary text-primary-foreground font-medium" : "hover:bg-white/5 text-muted-foreground"
+                }`}
+              >
+                手动选择分组
+              </button>
+            </div>
+
+            {groupingMode === "auto" ? (
+              <p className="text-sm text-muted-foreground">
+                按加速 IP:端口自动匹配已有分组；未匹配到的记录进入「未分配」，稍后可在「所有记录」页手动分配。
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="space-y-1.5 max-w-sm">
+                  <Label>选择分组</Label>
+                  <Select value={manualGroupId} onValueChange={setManualGroupId}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="new">新建分组...</SelectItem>
+                      {groups.map((g) => (
+                        <SelectItem key={g.id} value={String(g.id)}>
+                          {g.customerName}（{g.recordCount} 条）
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {manualGroupId === "new" && (
+                  <div className="space-y-1.5 max-w-sm">
+                    <Label>新客户名称</Label>
+                    <Input
+                      value={newCustomerName}
+                      onChange={(e) => setNewCustomerName(e.target.value)}
+                      placeholder="例如：客户A-首尔节点"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <Button
+              disabled={
+                applyGrouping.isPending ||
+                (groupingMode === "manual" && manualGroupId === "new" && !newCustomerName.trim())
+              }
+              onClick={() =>
+                applyGrouping.mutate({
+                  recordIds: syncedRecordIds,
+                  mode: groupingMode,
+                  ...(groupingMode === "manual"
+                    ? manualGroupId === "new"
+                      ? { customerName: newCustomerName.trim() }
+                      : { groupId: Number(manualGroupId) }
+                    : {}),
+                })
+              }
+            >
+              {applyGrouping.isPending ? "处理中..." : "确认分组"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── 分组完成：客户链接 ── */}
+      {groupingDone && (
+        <Card className="border-white/10 bg-white/5">
+          <CardHeader>
+            <CardTitle className="text-base">分组完成</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {groupingDone.groups.map((g) => {
+              const link = `${window.location.origin}/s/${g.groupToken}`;
+              return (
+                <div key={g.groupId} className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm">{g.customerName}</span>
+                    <span className="text-xs text-muted-foreground">{g.count} 条记录</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 text-xs font-mono break-all text-muted-foreground">{link}</span>
+                    <Button variant="outline" size="sm" onClick={() => copyText(link)}>
+                      <Copy className="w-3.5 h-3.5 mr-1.5" />
+                      复制链接
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+            {groupingDone.unmatchedRecordIds.length > 0 && (
+              <p className="text-sm text-amber-400">
+                {groupingDone.unmatchedRecordIds.length} 条记录未匹配到已有分组，已进入「未分配」，请在「所有记录」页手动分配。
+              </p>
+            )}
+            {groupingDone.groups.length === 0 && groupingDone.unmatchedRecordIds.length > 0 && (
+              <p className="text-sm text-muted-foreground">没有记录被分入已有分组。</p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

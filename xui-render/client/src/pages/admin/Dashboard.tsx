@@ -101,7 +101,7 @@ export default function Dashboard() {
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-white/5">
             <span className="w-6 h-6 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
-            <p>在「<strong className="text-foreground">API 密钥</strong>」页面生成密钥，配置到本地端工具以推送数据到云端。</p>
+            <p>在「<strong className="text-foreground">云端同步</strong>」页面拉取 flux-panel 转发列表，勾选后一键同步到云端；本地端工具仍可通过「API 密钥」作为备用推送方式。</p>
           </div>
         </CardContent>
       </Card>

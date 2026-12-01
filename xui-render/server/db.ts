@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, apiKeys, groupRecords, groups, records, users } from "../drizzle/schema";
+import { InsertUser, apiKeys, groupRecords, groups, records, settings, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -106,7 +106,7 @@ export async function getAllRecordsWithGroups(filter?: "assigned" | "unassigned"
     .where(inArray(groupRecords.recordId, recordIds));
 
   // 查询分组信息
-  const groupIds = [...new Set(grRows.map(r => r.groupId))];
+  const groupIds = Array.from(new Set(grRows.map(r => r.groupId)));
   let groupMap: Record<number, { id: number; customerName: string; groupToken: string; status: string }> = {};
   if (groupIds.length > 0) {
     const groupRows = await db
@@ -218,6 +218,13 @@ export async function insertRecordsBatch(
     }
   }
   return insertedIds;
+}
+
+export async function getRecordById(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(records).where(eq(records.id, id)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
 }
 
 /**
@@ -455,6 +462,41 @@ export async function toggleApiKey(id: number, isActive: boolean) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.update(apiKeys).set({ isActive }).where(eq(apiKeys.id, id));
+}
+
+// ─── Settings helpers ────────────────────────────────────────────────────────
+// 云端同步配置（键值存储）。密码只存放在数据库中，不进入代码、日志或 git。
+
+export async function getSetting(key: string): Promise<string | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const result = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
+  return result.length > 0 ? (result[0].value ?? "") : null;
+}
+
+export async function getSettingsMap(keys: string[]): Promise<Record<string, string>> {
+  const db = await getDb();
+  if (!db) return {};
+  const rows = await db.select().from(settings).where(inArray(settings.key, keys));
+  const map: Record<string, string> = {};
+  for (const k of keys) map[k] = "";
+  for (const row of rows) map[row.key] = row.value ?? "";
+  return map;
+}
+
+export async function setSetting(key: string, value: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .insert(settings)
+    .values({ key, value })
+    .onDuplicateKeyUpdate({ set: { value } });
+}
+
+export async function setSettings(values: Record<string, string>): Promise<void> {
+  for (const [key, value] of Object.entries(values)) {
+    await setSetting(key, value);
+  }
 }
 
 // ─── Stats ────────────────────────────────────────────────────────────────────

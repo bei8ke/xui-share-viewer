@@ -47,18 +47,45 @@ const CLASH_CLIENTS = [
 ];
 
 // ─── Clash 导入按钮 ───────────────────────────────────────────────────────────
+// 菜单用 portal + fixed 定位挂到 #portal-root，避免被卡片的 overflow-hidden 截断
 function ClashImportButton({ clashLink }: { clashLink: string }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (
+        menuRef.current && !menuRef.current.contains(e.target as Node) &&
+        btnRef.current && !btnRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
     };
+    // 滚动/缩放时关闭菜单（fixed 定位会随滚动错位）
+    const closeOnScroll = () => setOpen(false);
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
+    window.addEventListener("scroll", closeOnScroll, true);
+    window.addEventListener("resize", closeOnScroll);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      window.removeEventListener("scroll", closeOnScroll, true);
+      window.removeEventListener("resize", closeOnScroll);
+    };
+  }, [open ]);
+
+  const toggle = () => {
+    if (!open && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      setMenuPos({
+        top: rect.bottom + 6,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 200)),
+      });
+    }
+    setOpen((v) => !v);
+  };
 
   const handleSelect = (scheme: string) => {
     setOpen(false);
@@ -68,9 +95,10 @@ function ClashImportButton({ clashLink }: { clashLink: string }) {
   };
 
   return (
-    <div ref={ref} className="relative inline-block">
+    <div className="relative inline-block">
       <button
-        onClick={() => setOpen(v => !v)}
+        ref={btnRef}
+        onClick={toggle}
         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150
           bg-pink-500/20 hover:bg-pink-500/30 text-pink-300 hover:text-pink-200 border border-pink-500/30 hover:border-pink-400/50 active:scale-95"
         title="一键导入到 Clash 客户端"
@@ -79,8 +107,12 @@ function ClashImportButton({ clashLink }: { clashLink: string }) {
         导入 Clash
         <ChevronDown className={`w-3 h-3 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
-      {open && (
-        <div className="absolute z-50 mt-1 left-0 min-w-[190px] rounded-xl border border-white/20 bg-gray-900/95 backdrop-blur-sm shadow-xl overflow-hidden">
+      {open && menuPos && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 9999 }}
+          className="min-w-[190px] rounded-xl border border-white/20 bg-gray-900/95 backdrop-blur-sm shadow-xl overflow-hidden"
+        >
           {CLASH_CLIENTS.map(c => (
             <button
               key={c.scheme}
@@ -90,7 +122,8 @@ function ClashImportButton({ clashLink }: { clashLink: string }) {
               {c.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.getElementById("portal-root") ?? document.body
       )}
     </div>
   );
@@ -566,8 +599,8 @@ export default function ShareView() {
   const { group, records } = data;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-      {/* 背景装饰 */}
+    <div className="relative min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+      {/* 背景装饰（父级 relative，保证装饰层覆盖整个页面高度） */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -right-40 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl" />
         <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl" />

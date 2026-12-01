@@ -148,3 +148,17 @@ export const apiKeys = mysqlTable(
 
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type InsertApiKey = typeof apiKeys.$inferInsert;
+
+/**
+ * 云端同步配置表（键值存储）
+ * 用于存放 flux-panel 与 x-ui 面板的连接配置，由管理后台「云端同步」页填写。
+ * 密码只存放在数据库中，不进入代码、日志或 git；部署后初始值全部为空，由管理员填写。
+ */
+export const settings = mysqlTable("settings", {
+  key: varchar("key", { length: 128 }).primaryKey(),
+  value: text("value").default(""),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Setting = typeof settings.$inferSelect;
+export type InsertSetting = typeof settings.$inferInsert;

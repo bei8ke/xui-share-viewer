@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,7 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Copy, FolderPlus, FolderSymlink, RefreshCw, QrCode, Zap, Trash2, ChevronDown, LayoutList, Layers, PlusCircle } from "lucide-react";
+import { Copy, Download, FolderPlus, FolderSymlink, RefreshCw, QrCode, Zap, Trash2, ChevronDown, LayoutList, Layers, PlusCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
@@ -48,18 +49,45 @@ const CLASH_CLIENTS = [
 ];
 
 // Clash 导入下拉按钮
+// 菜单用 portal + fixed 定位挂到 #portal-root，避免被表格的 overflow-x-auto 容器截断
 function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: string; onStopPropagation?: (e: React.MouseEvent) => void }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (
+        menuRef.current && !menuRef.current.contains(e.target as Node) &&
+        btnRef.current && !btnRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
     };
+    // 滚动/缩放时关闭菜单（fixed 定位会随滚动错位）
+    const closeOnScroll = () => setOpen(false);
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    window.addEventListener("scroll", closeOnScroll, true);
+    window.addEventListener("resize", closeOnScroll);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      window.removeEventListener("scroll", closeOnScroll, true);
+      window.removeEventListener("resize", closeOnScroll);
+    };
   }, [open]);
+
+  const toggle = () => {
+    if (!open && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      setMenuPos({
+        top: rect.bottom + 6,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 190)),
+      });
+    }
+    setOpen((v) => !v);
+  };
 
   const handleImport = (scheme: string) => {
     const url = `${scheme}://install-config?url=${encodeURIComponent(clashLink)}`;
@@ -68,9 +96,10 @@ function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: stri
   };
 
   return (
-    <div ref={ref} className="relative inline-block" onClick={(e) => { e.stopPropagation(); onStopPropagation?.(e); }}>
+    <div className="relative inline-block" onClick={(e) => { e.stopPropagation(); onStopPropagation?.(e); }}>
       <button
-        onClick={() => setOpen((v) => !v)}
+        ref={btnRef}
+        onClick={toggle}
         className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
         title="一键导入 Clash"
       >
@@ -78,8 +107,12 @@ function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: stri
         导入
         <ChevronDown className="w-3 h-3" />
       </button>
-      {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg py-1 min-w-[180px]">
+      {open && menuPos && typeof document !== "undefined" && createPortal(
+        <div
+          ref={menuRef}
+          style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 9999 }}
+          className="min-w-[180px] rounded-lg border border-border bg-popover shadow-lg py-1"
+        >
           {CLASH_CLIENTS.map((c) => (
             <button
               key={c.scheme}
@@ -89,7 +122,8 @@ function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: stri
               {c.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.getElementById("portal-root") ?? document.body
       )}
     </div>
   );
@@ -147,6 +181,7 @@ type RecordWithGroups = {
   status: string;
   vmessLink: string | null;
   clashLink: string | null;
+  note: string | null;
   createdAt: Date;
   groups: { id: number; customerName: string; groupToken: string; status: string }[];
 };
@@ -323,6 +358,41 @@ export default function Records() {
     }
   };
 
+  // 导出 CSV（与本地端工具相同的字段：序号,面板IP,名称,加速IP:端口,协议,协议链接,状态,错误信息）
+  const exportCsv = () => {
+    if (records.length === 0) {
+      toast.error("没有记录可导出");
+      return;
+    }
+    const statusText = (s: string) => (s === "success" ? "成功" : s === "failed" ? "失败" : "跳过");
+    const esc = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = (records as RecordWithGroups[]).map((r, i) =>
+      [
+        i + 1,
+        r.panelId,
+        r.remark || "",
+        `${r.accelerateIp}:${r.acceleratePort}`,
+        r.protocol || "",
+        r.vmessLink || "",
+        statusText(r.status),
+        r.note || "",
+      ]
+        .map(esc)
+        .join(",")
+    );
+    const csv =
+      `数据导出时间,${new Date().toLocaleString("zh-CN")}\n\n` +
+      "序号,面板IP,名称,加速IP:端口,协议,协议链接,状态,错误信息\n" +
+      lines.join("\n");
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `xui-records-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast.success("CSV 已导出");
+  };
+
   // 按分组聚合记录
   const groupedView = () => {
     const ungrouped: RecordWithGroups[] = [];
@@ -422,6 +492,11 @@ export default function Records() {
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             <RefreshCw className="w-4 h-4 mr-1.5" />
             刷新
+          </Button>
+
+          <Button variant="outline" size="sm" onClick={exportCsv}>
+            <Download className="w-4 h-4 mr-1.5" />
+            导出 CSV
           </Button>
 
           <Button size="sm" variant="outline" onClick={() => setShowAddManual(true)}>

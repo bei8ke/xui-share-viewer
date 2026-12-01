@@ -18,16 +18,28 @@ import {
   getAllRecordsWithGroups,
   getGroupById,
   getGroupByToken,
+  getGroupIdByRecordNode,
   getGroupsWithRecordCount,
+  getRecordById,
   getRecordsByGroupId,
   getRecordsByGroupToken,
+  getSettingsMap,
   getStats,
+  setSettings,
   toggleApiKey,
   updateGroup,
   updateGroupStatus,
   createApiKey,
   insertRecord,
 } from "./db";
+import {
+  DEFAULT_FLUX_BASE_URL,
+  SYNC_SETTINGS_KEYS,
+  fetchForwardInventory,
+  loadSyncSettings,
+  runCloudSync,
+  testConnections,
+} from "./cloudSync";
 import { createHash } from "crypto";
 
 // ─── Admin guard middleware ───────────────────────────────────────────────────
@@ -259,6 +271,127 @@ export const appRouter = router({
       .mutation(async ({ input }) => {
         await toggleApiKey(input.keyId, input.isActive);
         return { success: true };
+      }),
+
+    // ─── 云端同步（Route B：直读 flux-panel 转发列表） ───────────────────────
+    // 同步设置：只存放在数据库中，部署后初始值为空，由管理员在页面上填写
+    getSyncSettings: adminProcedure.query(async () => {
+      return getSettingsMap([...SYNC_SETTINGS_KEYS]);
+    }),
+
+    updateSyncSettings: adminProcedure
+      .input(
+        z.object({
+          flux_base_url: z.string().max(256).optional(),
+          flux_username: z.string().max(128).optional(),
+          flux_password: z.string().max(256).optional(),
+          xui_username: z.string().max(128).optional(),
+          xui_password: z.string().max(256).optional(),
+          xui_panel_port: z.string().max(10).optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const values: Record<string, string> = {};
+        if (input.flux_base_url !== undefined) values["flux_base_url"] = input.flux_base_url.trim() || DEFAULT_FLUX_BASE_URL;
+        if (input.flux_username !== undefined) values["flux_username"] = input.flux_username.trim();
+        if (input.flux_password !== undefined) values["flux_password"] = input.flux_password;
+        if (input.xui_username !== undefined) values["xui_username"] = input.xui_username.trim();
+        if (input.xui_password !== undefined) values["xui_password"] = input.xui_password;
+        if (input.xui_panel_port !== undefined) values["xui_panel_port"] = input.xui_panel_port.trim();
+        await setSettings(values);
+        return { success: true };
+      }),
+
+    // 测试连接：flux-panel 登录 + x-ui 面板登录（只读），用于验证 Render 能否直连面板
+    testSyncConnections: adminProcedure
+      .input(z.object({ panelIp: z.string().max(64).optional() }))
+      .mutation(async ({ input }) => {
+        const settings = await loadSyncSettings();
+        return testConnections(settings, input.panelIp);
+      }),
+
+    // 拉取 flux-panel 转发清单（含解析后的映射）
+    listCloudForwards: adminProcedure.query(async () => {
+      const settings = await loadSyncSettings();
+      return fetchForwardInventory(settings);
+    }),
+
+    // 对选中的转发执行一次云端同步（只读面板）
+    runCloudSync: adminProcedure
+      .input(z.object({ forwardIds: z.array(z.number()).min(1).max(500) }))
+      .mutation(async ({ input }) => {
+        const settings = await loadSyncSettings();
+        return runCloudSync(input.forwardIds, settings);
+      }),
+
+    // 同步后的分组步骤：自动匹配 或 手动选择分组
+    applySyncGrouping: adminProcedure
+      .input(
+        z.object({
+          recordIds: z.array(z.number()).min(1),
+          mode: z.enum(["auto", "manual"]),
+          groupId: z.number().optional(),
+          customerName: z.string().min(1).max(128).optional(),
+        })
+      )
+      .mutation(async ({ input, ctx }) => {
+        const grouped = new Map<number, { groupId: number; customerName: string; groupToken: string; count: number }>();
+        const unmatched: number[] = [];
+
+        const registerGroup = async (groupId: number) => {
+          if (!grouped.has(groupId)) {
+            const g = await getGroupById(groupId);
+            if (!g) return;
+            grouped.set(groupId, { groupId: g.id, customerName: g.customerName, groupToken: g.groupToken, count: 0 });
+          }
+        };
+
+        if (input.mode === "auto") {
+          // 按 accelerateIp+acceleratePort 自动匹配已有分组
+          for (const recordId of input.recordIds) {
+            const record = await getRecordById(recordId);
+            if (!record) continue;
+            const groupId = await getGroupIdByRecordNode(record.accelerateIp, record.acceleratePort);
+            if (!groupId) {
+              unmatched.push(recordId);
+              continue;
+            }
+            await addRecordsToGroup(groupId, [recordId]);
+            await registerGroup(groupId);
+            grouped.get(groupId)!.count += 1;
+          }
+        } else {
+          // 手动选择：指定已有分组，或新建分组
+          let groupId = input.groupId;
+          if (!groupId) {
+            if (!input.customerName) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "请选择已有分组或输入新客户名称" });
+            }
+            const groupToken = nanoid(32);
+            await createGroup({
+              customerName: input.customerName,
+              groupToken,
+              description: "云端同步创建",
+              createdBy: ctx.user.openId,
+            });
+            const created = await getGroupByToken(groupToken);
+            if (!created) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "分组创建失败" });
+            groupId = created.id;
+          } else {
+            const existing = await getGroupById(groupId);
+            if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "分组不存在" });
+          }
+          await addRecordsToGroup(groupId, input.recordIds);
+          await registerGroup(groupId);
+          grouped.get(groupId)!.count = input.recordIds.length;
+        }
+
+        return {
+          success: true,
+          // 客户链接由前端用 window.location.origin + groupToken 拼接
+          groups: Array.from(grouped.values()),
+          unmatchedRecordIds: unmatched,
+        };
       }),
 
     // ─── 手动录入节点 ──────────────────────────────────────────────────────

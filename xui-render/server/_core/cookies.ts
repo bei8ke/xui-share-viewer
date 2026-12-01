@@ -44,6 +44,6 @@ export function getSessionCookieOptions(
     path: "/",
 
     secure: true,
-    sameSite: "Lax", // 使用 Lax 提高兼容性，Render 域名通常不需要 None
+    sameSite: "lax", // 使用 Lax 提高兼容性，Render 域名通常不需要 None
   };
 }
