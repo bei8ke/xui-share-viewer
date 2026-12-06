@@ -140,6 +140,8 @@ export async function insertRecord(data: {
   accelerateIp: string;
   acceleratePort: number;
   vmessLink?: string;
+  /** 全部加速 IP 的链接 JSON（[{ip, link}]）；有值才写，无值不覆盖 */
+  vmessLinks?: string;
   clashLink?: string;
   protocol?: string;
   batchId?: string;
@@ -154,6 +156,7 @@ export async function insertRecord(data: {
       inboundId: data.inboundId,
       remark: data.remark ?? "",
       vmessLink: data.vmessLink ?? null,
+      ...(data.vmessLinks !== undefined ? { vmessLinks: data.vmessLinks } : {}),
       clashLink: data.clashLink ?? null,
       protocol: data.protocol ?? "vmess",
       batchId: data.batchId ?? null,
@@ -176,6 +179,8 @@ export async function insertRecordsBatch(
     accelerateIp: string;
     acceleratePort: number;
     vmessLink?: string;
+    /** 全部加速 IP 的链接 JSON（[{ip, link}]）；有值才写，无值不覆盖 */
+    vmessLinks?: string;
     clashLink?: string;
     protocol?: string;
     batchId?: string;
@@ -196,6 +201,7 @@ export async function insertRecordsBatch(
         inboundId: data.inboundId,
         remark: data.remark ?? "",
         vmessLink: data.vmessLink ?? null,
+        ...(data.vmessLinks !== undefined ? { vmessLinks: data.vmessLinks } : {}),
         clashLink: data.clashLink ?? null,
         protocol: data.protocol ?? "vmess",
         batchId: data.batchId ?? null,

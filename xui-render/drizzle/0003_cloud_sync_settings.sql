@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS `settings` (
   `updatedAt` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`key`)
 );
+--> statement-breakpoint
 
 -- 预置配置项（值为空，部署后由管理员填写）
 INSERT INTO `settings` (`key`, `value`) VALUES

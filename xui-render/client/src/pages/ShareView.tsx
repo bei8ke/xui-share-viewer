@@ -136,10 +136,36 @@ type RecordData = {
   accelerateIp: string;
   acceleratePort: number;
   vmessLink?: string | null;
+  /** 全部加速 IP 的链接 JSON（[{ip, link}]）；为空时回退到单条 vmessLink */
+  vmessLinks?: string | null;
   clashLink?: string | null;
   protocol?: string | null;
   status: string;
 };
+
+// ─── 多链接解析 ───────────────────────────────────────────────────────────────
+type RecordLink = { ip: string; link: string };
+
+/** 安全解析 vmessLinks JSON；解析失败或为空时回退到主链接（单条） */
+function getRecordLinks(record: RecordData): RecordLink[] {
+  if (record.vmessLinks) {
+    try {
+      const parsed = JSON.parse(record.vmessLinks) as Array<{ ip?: unknown; link?: unknown }>;
+      if (Array.isArray(parsed)) {
+        const links = parsed
+          .filter((e) => e && typeof e.link === "string" && e.link)
+          .map((e) => ({
+            ip: typeof e.ip === "string" && e.ip ? e.ip : record.accelerateIp,
+            link: e.link as string,
+          }));
+        if (links.length > 0) return links;
+      }
+    } catch {
+      // 解析失败则回退到主链接
+    }
+  }
+  return record.vmessLink ? [{ ip: record.accelerateIp, link: record.vmessLink }] : [];
+}
 
 // ─── 节点备注钩子（存储在 localStorage） ─────────────────────────────────────
 function useLocalRemark(token: string, recordId: number) {
@@ -312,13 +338,13 @@ function RemarkPopover({
 }
 
 // ─── 内联二维码组件 ──────────────────────────────────────────────────────────
-function InlineQrCode({ value, expanded, onToggle }: { value: string; expanded: boolean; onToggle: () => void }) {
+function InlineQrCode({ value, expanded, onToggle, title }: { value: string; expanded: boolean; onToggle: () => void; title?: string }) {
   return (
     <div className="flex flex-col gap-2 p-4 rounded-xl bg-white/5 border border-white/10">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-white/60 text-sm font-medium">
           <QrCode className="w-4 h-4" />
-          <span>二维码（VMess）</span>
+          <span>{title || "二维码（VMess）"}</span>
         </div>
         <button
           onClick={onToggle}
@@ -340,7 +366,16 @@ function InlineQrCode({ value, expanded, onToggle }: { value: string; expanded: 
 
 // ─── 卡片模式 ─────────────────────────────────────────────────────────────────
 function RecordCard({ record, index, token }: { record: RecordData; index: number; token: string }) {
-  const [qrExpanded, setQrExpanded] = useState(true);
+  const links = getRecordLinks(record);
+  // 每个二维码独立展开/收起，默认全部展开
+  const [qrExpanded, setQrExpanded] = useState<Set<number>>(() => new Set(links.map((_, i) => i)));
+  const toggleQr = (i: number) =>
+    setQrExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
   const nodeName = record.remark || `节点 ${index + 1}`;
   // 卡片模式下独立读取备注，用于在节点名称后面显示
   const cardRemarkKey = `remark_${token}_${record.id}`;
@@ -369,7 +404,10 @@ function RecordCard({ record, index, token }: { record: RecordData; index: numbe
                 </div>
               )}
             </div>
-            <div className="text-white/50 text-xs mt-0.5 font-mono">{record.accelerateIp}:{record.acceleratePort}</div>
+            <div className="text-white/50 text-xs mt-0.5 font-mono">
+              {record.accelerateIp}:{record.acceleratePort}
+              {links.length > 1 && <span> · 共 {links.length} 个 IP</span>}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -392,17 +430,21 @@ function RecordCard({ record, index, token }: { record: RecordData; index: numbe
           <CopyButton text={`${record.accelerateIp}:${record.acceleratePort}`} label="复制" />
         </div>
 
-        {/* VMess 链接 */}
-        {record.vmessLink && (
-          <div className="flex flex-col gap-2 p-4 rounded-xl bg-white/5 border border-white/10">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-white/60 text-sm font-medium">
-                <Link2 className="w-4 h-4 flex-shrink-0" />
-                <span>VMess 链接</span>
+        {/* VMess 链接（每个加速 IP 一条） */}
+        {links.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {links.map((l) => (
+              <div key={l.ip} className="flex flex-col gap-2 p-4 rounded-xl bg-white/5 border border-white/10">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-white/60 text-sm font-medium">
+                    <Link2 className="w-4 h-4 flex-shrink-0" />
+                    <span>VMess 链接{links.length > 1 ? ` · ${l.ip}` : ""}</span>
+                  </div>
+                  <CopyButton text={l.link} label="复制链接" />
+                </div>
+                <div className="text-xs text-white/60 font-mono break-all leading-relaxed">{l.link}</div>
               </div>
-              <CopyButton text={record.vmessLink} label="复制链接" />
-            </div>
-            <div className="text-xs text-white/60 font-mono break-all leading-relaxed">{record.vmessLink}</div>
+            ))}
           </div>
         )}
 
@@ -423,14 +465,16 @@ function RecordCard({ record, index, token }: { record: RecordData; index: numbe
           </div>
         )}
 
-        {/* 二维码（根据 vmessLink 动态生成） */}
-        {record.vmessLink && (
+        {/* 二维码（每个加速 IP 一个，根据链接动态生成） */}
+        {links.map((l, i) => (
           <InlineQrCode
-            value={record.vmessLink}
-            expanded={qrExpanded}
-            onToggle={() => setQrExpanded(!qrExpanded)}
+            key={l.ip}
+            value={l.link}
+            title={links.length > 1 ? `二维码（VMess · ${l.ip}）` : undefined}
+            expanded={qrExpanded.has(i)}
+            onToggle={() => toggleQr(i)}
           />
-        )}
+        ))}
       </div>
     </div>
   );
@@ -439,6 +483,7 @@ function RecordCard({ record, index, token }: { record: RecordData; index: numbe
 // ─── 列表模式（表格行） ───────────────────────────────────────────────────────
 function RecordListRow({ record, index, token }: { record: RecordData; index: number; token: string }) {
   const [qrOpen, setQrOpen] = useState(false);
+  const links = getRecordLinks(record);
   const nodeName = record.remark || `节点 ${index + 1}`;
   // 列表模式下独立读取备注，用于在节点名称上方显示
   const remarkKey = `remark_${token}_${record.id}`;
@@ -474,7 +519,10 @@ function RecordListRow({ record, index, token }: { record: RecordData; index: nu
               <div className="text-xs text-yellow-300/70 mb-0.5 truncate">{localRemark}</div>
             )}
             <div className="text-white text-sm font-medium truncate">{nodeName}</div>
-            <div className="text-white/40 text-xs font-mono mt-0.5">{record.accelerateIp}:{record.acceleratePort}</div>
+            <div className="text-white/40 text-xs font-mono mt-0.5">
+              {record.accelerateIp}:{record.acceleratePort}
+              {links.length > 1 && <span> · 共 {links.length} 个 IP</span>}
+            </div>
           </div>
           <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-medium flex-shrink-0 mt-0.5">
             {record.protocol?.toUpperCase() || "VMESS"}
@@ -483,23 +531,27 @@ function RecordListRow({ record, index, token }: { record: RecordData; index: nu
 
         {/* 第二行：操作按钮组（自动换行） */}
         <div className="flex items-center gap-2 flex-wrap pl-8">
-          {record.vmessLink && (
-            <CopyButton text={record.vmessLink} label="VMess" />
-          )}
+          {links.map((l) => (
+            <CopyButton
+              key={l.ip}
+              text={l.link}
+              label={links.length > 1 ? `VMess ${l.ip}` : "VMess"}
+            />
+          ))}
           {record.clashLink && (
             <>
               <CopyButton text={record.clashLink} label="Clash" />
               <ClashImportButton clashLink={record.clashLink} />
             </>
           )}
-          {record.vmessLink && (
+          {links.length > 0 && (
             <button
               onClick={() => setQrOpen(!qrOpen)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150
                 bg-white/10 hover:bg-white/20 text-white/80 hover:text-white border border-white/20 hover:border-white/40 active:scale-95"
             >
               <QrCode className="w-3.5 h-3.5" />
-              {qrOpen ? "收起" : "二维码"}
+              {qrOpen ? "收起" : `二维码${links.length > 1 ? `（${links.length} 个）` : ""}`}
             </button>
           )}
           {/* 备注按钮：传入 mode="list"，弹窗用 fixed 定位，备注保存后回调刷新显示 */}
@@ -513,12 +565,27 @@ function RecordListRow({ record, index, token }: { record: RecordData; index: nu
         </div>
       </div>
 
-      {/* 展开的二维码 */}
-      {qrOpen && record.vmessLink && (
-        <div className="border-t border-white/10 px-4 py-4 flex justify-center bg-white/3">
-          <div className="p-3 bg-white rounded-xl inline-block">
-            <QRCodeSVG value={record.vmessLink} size={160} />
-          </div>
+      {/* 展开的二维码（每个加速 IP 一个，网格展示并标注 IP） */}
+      {qrOpen && links.length > 0 && (
+        <div className="border-t border-white/10 px-4 py-4 bg-white/3">
+          {links.length === 1 ? (
+            <div className="flex justify-center">
+              <div className="p-3 bg-white rounded-xl inline-block">
+                <QRCodeSVG value={links[0].link} size={160} />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 justify-items-center">
+              {links.map((l) => (
+                <div key={l.ip} className="flex flex-col items-center gap-1.5">
+                  <div className="text-xs text-white/50 font-mono">{l.ip}</div>
+                  <div className="p-2 bg-white rounded-xl inline-block">
+                    <QRCodeSVG value={l.link} size={140} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

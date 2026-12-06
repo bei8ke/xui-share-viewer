@@ -83,6 +83,8 @@ export type ForwardInventoryItem = FluxForward & {
   panelIp: string;
   inboundPort: number;
   accelerateIp: string;
+  /** 全部加速 IP（保序去重）；accelerateIp 恒为其中第一个，用于去重和向后兼容 */
+  accelerateIps: string[];
   acceleratePort: number;
   mappingError?: string;
 };
@@ -101,16 +103,26 @@ function isUsableIp(ip: string): boolean {
   return true;
 }
 
-/** 从可能包含多个地址的字符串中取第一个可用地址（逗号/分号/空白/换行分隔） */
-function firstUsableIp(raw: string | undefined | null): string {
-  if (!raw) return "";
+/** 从可能包含多个地址的字符串中取全部可用地址（逗号/分号/空白/换行分隔，保序去重） */
+export function allUsableIps(raw: string | undefined | null): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
   const parts = raw.split(/[,;\s\n]+/).map((p) => p.trim()).filter(Boolean);
   for (const p of parts) {
     // 形如 [ipv6]:port 或 host:port 时只取主机部分
     const host = p.startsWith("[") ? p.slice(1, p.indexOf("]")) : p.split(":")[0];
-    if (isUsableIp(host)) return host;
+    if (isUsableIp(host) && !seen.has(host)) {
+      seen.add(host);
+      out.push(host);
+    }
   }
-  return "";
+  return out;
+}
+
+/** 从可能包含多个地址的字符串中取第一个可用地址（逗号/分号/空白/换行分隔） */
+function firstUsableIp(raw: string | undefined | null): string {
+  return allUsableIps(raw)[0] ?? "";
 }
 
 /** 解析 remoteAddr（可能多行/逗号分隔），取第一条 host:port */
@@ -229,31 +241,45 @@ export class FluxPanelClient {
 
 // ─── 转发映射解析 ─────────────────────────────────────────────────────────────
 
+/** 解析一个转发对应的全部加速 IP（保序去重），与 resolveAccelerateIp 同一套回退链 */
+export function resolveAccelerateIps(
+  forward: FluxForward,
+  tunnelsById: Map<number, FluxTunnel>,
+  nodesById: Map<number, FluxNode>
+): { ips: string[] } | { error: string } {
+  // 1) 优先用转发自身的 inIp（可能多个地址，全部取用）
+  const fromForward = allUsableIps(forward.inIp);
+  if (fromForward.length > 0) return { ips: fromForward };
+
+  // 2) 通过隧道全部入口节点解析
+  const tunnel = tunnelsById.get(forward.tunnelId);
+  if (tunnel) {
+    const entryNodeIds = (tunnel.inNodeId || []).map((n) => n.nodeId);
+    const fromNodes: string[] = [];
+    for (const nodeId of entryNodeIds) {
+      const node = nodesById.get(nodeId);
+      if (!node) continue;
+      for (const ip of [...allUsableIps(node.serverIp), ...allUsableIps(node.ip)]) {
+        if (!fromNodes.includes(ip)) fromNodes.push(ip);
+      }
+    }
+    if (fromNodes.length > 0) return { ips: fromNodes };
+    // 3) 隧道自身的 inIp
+    const fromTunnel = allUsableIps(tunnel.inIp);
+    if (fromTunnel.length > 0) return { ips: fromTunnel };
+  }
+
+  return { error: "无法确定加速 IP（转发 inIp 为空或 0.0.0.0，且隧道入口节点也无可用 IP）" };
+}
+
 export function resolveAccelerateIp(
   forward: FluxForward,
   tunnelsById: Map<number, FluxTunnel>,
   nodesById: Map<number, FluxNode>
 ): { ip: string } | { error: string } {
-  // 1) 优先用转发自身的 inIp（可能多个地址，取第一个可用）
-  const fromForward = firstUsableIp(forward.inIp);
-  if (fromForward) return { ip: fromForward };
-
-  // 2) 通过隧道入口节点解析
-  const tunnel = tunnelsById.get(forward.tunnelId);
-  if (tunnel) {
-    const entryNodeIds = (tunnel.inNodeId || []).map((n) => n.nodeId);
-    for (const nodeId of entryNodeIds) {
-      const node = nodesById.get(nodeId);
-      if (!node) continue;
-      const ip = firstUsableIp(node.serverIp) || firstUsableIp(node.ip);
-      if (ip) return { ip };
-    }
-    // 3) 隧道自身的 inIp
-    const fromTunnel = firstUsableIp(tunnel.inIp);
-    if (fromTunnel) return { ip: fromTunnel };
-  }
-
-  return { error: "无法确定加速 IP（转发 inIp 为空或 0.0.0.0，且隧道入口节点也无可用 IP）" };
+  const all = resolveAccelerateIps(forward, tunnelsById, nodesById);
+  if ("error" in all) return all;
+  return { ip: all.ips[0] };
 }
 
 export function resolveForwardMapping(
@@ -266,6 +292,7 @@ export function resolveForwardMapping(
     panelIp: "",
     inboundPort: 0,
     accelerateIp: "",
+    accelerateIps: [],
     acceleratePort: forward.inPort,
   };
 
@@ -277,12 +304,13 @@ export function resolveForwardMapping(
   base.panelIp = remote.panelIp;
   base.inboundPort = remote.inboundPort;
 
-  const acc = resolveAccelerateIp(forward, tunnelsById, nodesById);
+  const acc = resolveAccelerateIps(forward, tunnelsById, nodesById);
   if ("error" in acc) {
     base.mappingError = acc.error;
     return base;
   }
-  base.accelerateIp = acc.ip;
+  base.accelerateIps = acc.ips;
+  base.accelerateIp = acc.ips[0];
   return base;
 }
 
@@ -383,7 +411,10 @@ async function xuiListInbounds(panelUrl: string, cookie: string): Promise<XuiInb
   }
 }
 
-// ─── 同步执行 ─────────────────────────────────────────────────────────────────
+// ─── 同步执行（逐条处理，供后台任务调用） ──────────────────────────────────────
+// 原来的 runCloudSync 是单次长 HTTP 请求：几十上百条转发时要跑几分钟，
+// 前端只能转圈看不到进度，切换页面还会丢结果。改成后台任务后，逐条处理
+// 逻辑抽到 processSyncItem，任务编排见 server/syncJobs.ts。
 
 export type SyncItemStatus = "success" | "failed" | "skipped";
 
@@ -394,11 +425,15 @@ export type SyncItemResult = {
   panelIp: string;
   inboundPort: number;
   accelerateIp: string;
+  /** 全部加速 IP（保序去重）；accelerateIp 恒为其中第一个 */
+  accelerateIps?: string[];
   acceleratePort: number;
   inboundId?: number;
   protocol?: string;
   status: SyncItemStatus;
   vmessLink?: string | null;
+  /** 每个加速 IP 一个链接：{ip, link}，与 vmessLinks 字段同构 */
+  vmessLinks?: Array<{ ip: string; link: string }>;
   clashLink?: string | null;
   recordId?: number;
   error?: string;
@@ -411,155 +446,141 @@ export type SyncRunResult = {
   summary: { total: number; success: number; failed: number; skipped: number };
 };
 
-/**
- * 对选中的转发执行一次云端同步（只读面板，不改任何入站配置）。
- * 面板登录与入站列表按 panelUrl 缓存，同一面板只登录一次。
- */
-export async function runCloudSync(
-  forwardIds: number[],
+/** 单个 x-ui 面板的登录会话 + 入站列表缓存：同一面板只登录一次 */
+export type SyncPanelCacheEntry = {
+  session: XuiPanelSession;
+  inbounds?: Array<Record<string, unknown>>;
+  listError?: string;
+};
+export type SyncPanelCache = Map<string, SyncPanelCacheEntry>;
+
+/** 取面板会话（带缓存）：首次登录并拉取入站列表，失败结果也缓存，避免重复尝试 */
+export async function getSyncPanel(
+  cache: SyncPanelCache,
+  panelUrl: string,
   settings: SyncSettings
-): Promise<SyncRunResult> {
-  const batchId = `cloudsync_${nanoid(12)}`;
-  const inventory = await fetchForwardInventory(settings);
-  const selected = inventory.forwards.filter((f) => forwardIds.includes(f.id));
-  const byId = new Map(selected.map((f) => [f.id, f]));
+): Promise<SyncPanelCacheEntry> {
+  let panel = cache.get(panelUrl);
+  if (panel) return panel;
+  const session = await xuiLogin(panelUrl, settings.xuiUsername, settings.xuiPassword);
+  panel = { session };
+  cache.set(panelUrl, panel);
+  if (session.ok && session.cookie) {
+    const list = await xuiListInbounds(panelUrl, session.cookie);
+    if (list.ok) panel.inbounds = list.inbounds;
+    else panel.listError = list.error;
+  }
+  return panel;
+}
 
-  const results: SyncItemResult[] = [];
-  const toUpsert: Array<{ data: Parameters<typeof insertRecordsBatch>[0][number]; resultIndex: number }> = [];
+/** 逐条同步记录的写库数据（与 insertRecordsBatch 的单条输入一致） */
+export type SyncUpsertData = Parameters<typeof insertRecordsBatch>[0][number];
 
-  // panelUrl -> 登录会话 + 入站列表（缓存）
-  const panelCache = new Map<string, { session: XuiPanelSession; inbounds?: Array<Record<string, unknown>>; listError?: string }>();
+/**
+ * 处理一条转发：只读面板，生成协议链接（每个加速 IP 一个）。
+ * 不写库、不抛错：所有失败都以 result.status 表达，由调用方负责落库与进度。
+ */
+export async function processSyncItem(
+  f: ForwardInventoryItem,
+  panel: SyncPanelCacheEntry,
+  panelUrl: string,
+  batchId: string
+): Promise<{ result: SyncItemResult; upsert?: SyncUpsertData }> {
+  const accelerateIps = f.accelerateIps?.length ? f.accelerateIps : f.accelerateIp ? [f.accelerateIp] : [];
+  const base: Omit<SyncItemResult, "status"> = {
+    forwardId: f.id,
+    name: f.name,
+    tunnelName: f.tunnelName || "",
+    panelIp: f.panelIp,
+    inboundPort: f.inboundPort,
+    accelerateIp: f.accelerateIp,
+    accelerateIps,
+    acceleratePort: f.acceleratePort,
+  };
 
-  for (const forwardId of forwardIds) {
-    const f = byId.get(forwardId);
-    if (!f) {
-      results.push({
-        forwardId,
-        name: "",
-        tunnelName: "",
-        panelIp: "",
-        inboundPort: 0,
-        accelerateIp: "",
-        acceleratePort: 0,
-        status: "skipped",
-        error: "该转发已不存在（请重新拉取转发列表）",
-      });
-      continue;
-    }
+  // 映射失败（无远程地址 / 无加速 IP）
+  if (f.mappingError || !f.panelIp || !f.accelerateIp) {
+    return { result: { ...base, status: "skipped", error: f.mappingError || "映射信息不完整" } };
+  }
 
-    const base: Omit<SyncItemResult, "status"> = {
-      forwardId: f.id,
-      name: f.name,
-      tunnelName: f.tunnelName || "",
-      panelIp: f.panelIp,
-      inboundPort: f.inboundPort,
-      accelerateIp: f.accelerateIp,
-      acceleratePort: f.acceleratePort,
-    };
+  if (!panel.session.ok) {
+    return { result: { ...base, status: "failed", error: panel.session.error || "面板登录失败" } };
+  }
+  if (panel.listError || !panel.inbounds) {
+    return { result: { ...base, status: "failed", error: panel.listError || "获取入站列表失败" } };
+  }
 
-    // 映射失败（无远程地址 / 无加速 IP）
-    if (f.mappingError || !f.panelIp || !f.accelerateIp) {
-      results.push({ ...base, status: "skipped", error: f.mappingError || "映射信息不完整" });
-      continue;
-    }
+  const matched = panel.inbounds.find((ib) => (ib as { port?: number }).port === f.inboundPort) as
+    | Record<string, unknown>
+    | undefined;
+  if (!matched) {
+    return { result: { ...base, status: "skipped", error: `面板上未找到端口 ${f.inboundPort} 的入站` } };
+  }
 
-    const panelUrl = `http://${f.panelIp}:${settings.xuiPanelPort}`;
-    let panel = panelCache.get(panelUrl);
-    if (!panel) {
-      const session = await xuiLogin(panelUrl, settings.xuiUsername, settings.xuiPassword);
-      panel = { session };
-      panelCache.set(panelUrl, panel);
-      if (session.ok && session.cookie) {
-        const list = await xuiListInbounds(panelUrl, session.cookie);
-        if (list.ok) panel.inbounds = list.inbounds;
-        else panel.listError = list.error;
-      }
-    }
+  const protocol = String((matched as { protocol?: unknown }).protocol || "");
+  const inboundId = Number((matched as { id?: unknown }).id || 0);
 
-    if (!panel.session.ok) {
-      results.push({ ...base, status: "failed", error: panel.session.error || "面板登录失败" });
-      continue;
-    }
-    if (panel.listError || !panel.inbounds) {
-      results.push({ ...base, status: "failed", error: panel.listError || "获取入站列表失败" });
-      continue;
-    }
-
-    const matched = panel.inbounds.find((ib) => (ib as { port?: number }).port === f.inboundPort) as
-      | Record<string, unknown>
-      | undefined;
-    if (!matched) {
-      results.push({ ...base, status: "skipped", error: `面板上未找到端口 ${f.inboundPort} 的入站` });
-      continue;
-    }
-
-    const protocol = String((matched as { protocol?: unknown }).protocol || "");
-    const inboundId = Number((matched as { id?: unknown }).id || 0);
-
-    // 生成协议链接（x-ui 原生逻辑，服务端运行）
-    let vmessLink: string | null = null;
-    let warning: string | undefined;
+  // 生成协议链接（x-ui 原生逻辑，服务端运行）：每个加速 IP 各生成一个链接，
+  // 一条记录里放多个链接/二维码；单个 IP 生成失败只跳过该 IP，不让整个转发失败
+  const vmessLinks: Array<{ ip: string; link: string }> = [];
+  const failedIps: string[] = [];
+  let warning: string | undefined;
+  for (const ip of accelerateIps) {
     try {
       const dbInbound = new DBInbound(matched);
-      dbInbound.speedIp = f.accelerateIp;
+      dbInbound.speedIp = ip;
       dbInbound.speedPort = f.acceleratePort;
       dbInbound.remark = f.name;
-      if (dbInbound.hasLink()) {
-        const link = dbInbound.genSpeedLink();
-        if (link) vmessLink = link;
-        else warning = "链接生成返回空";
-      } else {
+      if (!dbInbound.hasLink()) {
         warning = `协议 ${protocol || "未知"} 不支持链接生成`;
+        failedIps.push(ip);
+        continue;
+      }
+      const link = dbInbound.genSpeedLink();
+      if (link) vmessLinks.push({ ip, link });
+      else {
+        warning = "链接生成返回空";
+        failedIps.push(ip);
       }
     } catch (e) {
       warning = `链接生成异常：${e instanceof Error ? e.message : "未知错误"}`;
+      failedIps.push(ip);
     }
+  }
+  if (failedIps.length > 0 && vmessLinks.length > 0) {
+    warning = `${warning || "部分 IP 链接生成失败"}（${failedIps.join("、")}）`;
+  }
+  const vmessLink = vmessLinks[0]?.link ?? null;
+  const clashLink = `${panelUrl}/clash/${inboundId}`;
 
-    const clashLink = `${panelUrl}/clash/${inboundId}`;
-    const resultIndex = results.length;
-    results.push({
+  return {
+    result: {
       ...base,
       inboundId,
       protocol,
       status: "success",
       vmessLink,
+      vmessLinks,
       clashLink,
       ...(warning ? { warning } : {}),
-    });
-    toUpsert.push({
-      resultIndex,
-      data: {
-        panelId: f.panelIp,
-        inboundId,
-        remark: f.name,
-        accelerateIp: f.accelerateIp,
-        acceleratePort: f.acceleratePort,
-        vmessLink: vmessLink ?? undefined,
-        clashLink,
-        protocol: protocol || "vmess",
-        batchId,
-        status: "success",
-        note: warning ? `云端同步：${warning}` : "云端同步",
-      },
-    });
-  }
-
-  // 批量写库（按 accelerateIp+acceleratePort 去重 upsert）
-  if (toUpsert.length > 0) {
-    const ids = await insertRecordsBatch(toUpsert.map((t) => t.data));
-    toUpsert.forEach((t, i) => {
-      if (ids[i] !== undefined) results[t.resultIndex].recordId = ids[i];
-    });
-  }
-
-  const summary = {
-    total: results.length,
-    success: results.filter((r) => r.status === "success").length,
-    failed: results.filter((r) => r.status === "failed").length,
-    skipped: results.filter((r) => r.status === "skipped").length,
+    },
+    upsert: {
+      panelId: f.panelIp,
+      inboundId,
+      remark: f.name,
+      accelerateIp: f.accelerateIp,
+      acceleratePort: f.acceleratePort,
+      vmessLink: vmessLink ?? undefined,
+      vmessLinks: vmessLinks.length > 0 ? JSON.stringify(vmessLinks) : undefined,
+      clashLink,
+      protocol: protocol || "vmess",
+      batchId,
+      status: "success",
+      note: warning ? `云端同步：${warning}` : "云端同步",
+    },
   };
-  return { batchId, results, summary };
 }
+
 
 // ─── 连接测试 ─────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,6 @@
 // 云端同步（Route B）：直读 flux-panel 转发列表，勾选后一键同步到云端。
 // 全程手动触发，没有定时任务；对 x-ui 面板只读，不改任何入站配置。
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -120,39 +120,89 @@ export default function CloudSync() {
     );
   };
 
-  // ─── 执行同步 ──────────────────────────────────────────────────────────
-  const [syncResult, setSyncResult] = useState<{
-    batchId: string;
-    results: Array<{
-      forwardId: number;
-      name: string;
-      tunnelName: string;
-      panelIp: string;
-      inboundPort: number;
-      accelerateIp: string;
-      acceleratePort: number;
-      inboundId?: number;
-      protocol?: string;
-      status: string;
-      vmessLink?: string | null;
-      clashLink?: string | null;
-      recordId?: number;
-      error?: string;
-      warning?: string;
-    }>;
-    summary: { total: number; success: number; failed: number; skipped: number };
-  } | null>(null);
+  // ─── 执行同步（后台任务 + 轮询进度） ─────────────────────────────────────
+  // 点「开始同步」只创建任务并立即返回，服务端逐条执行、进度写库；
+  // 前端每 2 秒轮询一次。切换页面/关闭浏览器不会中断任务，回来继续看进度。
+  // 免费服务器没有后台 worker，任务跑在 Web 进程内；实例休眠/重启导致中断时，
+  // 任务会变「已中断」，点「继续同步」从断点重跑（已成功的条目不再重跑）。
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [pollJob, setPollJob] = useState(false);
+  const activeJobQuery = trpc.admin.getSyncJob.useQuery(
+    { jobId: activeJobId ?? "" },
+    {
+      enabled: !!activeJobId,
+      refetchInterval: pollJob ? 2000 : false,
+    }
+  );
+  const activeJob = activeJobQuery.data ?? null;
+  const activeJobRunning = activeJob?.status === "running";
 
-  const runSync = trpc.admin.runCloudSync.useMutation({
+  const startSync = trpc.admin.startCloudSync.useMutation({
     onSuccess: (data) => {
-      setSyncResult(data);
+      setActiveJobId(data.jobId);
+      setPollJob(true);
       setGroupingDone(null);
+      utils.admin.listSyncJobs.invalidate();
+      if (data.resumed) toast("已有同步任务在进行中，已为你打开该任务");
+    },
+    onError: (err) => toast.error(`同步启动失败：${err.message}`),
+  });
+
+  const resumeSync = trpc.admin.resumeSyncJob.useMutation({
+    onSuccess: (data) => {
+      setActiveJobId(data.jobId);
+      setPollJob(true);
+      setGroupingDone(null);
+      utils.admin.listSyncJobs.invalidate();
+      toast("已从断点继续同步");
+    },
+    onError: (err) => toast.error(`继续同步失败：${err.message}`),
+  });
+
+  const recentJobsQuery = trpc.admin.listSyncJobs.useQuery({ limit: 5 });
+  const recentJobs = recentJobsQuery.data ?? [];
+
+  // 回到页面时自动接上正在跑的任务
+  useEffect(() => {
+    if (!activeJobId && recentJobs.length > 0) {
+      const running = recentJobs.find((j) => j.status === "running");
+      if (running) {
+        setActiveJobId(running.jobId);
+        setPollJob(true);
+      }
+    }
+  }, [recentJobs, activeJobId]);
+
+  // 任务完成/失败/中断时刷新统计并提示（同一任务同一状态只提示一次）
+  const handledJobRef = useRef("");
+  useEffect(() => {
+    if (!activeJob) return;
+    const key = `${activeJob.jobId}:${activeJob.status}`;
+    if (handledJobRef.current === key) return;
+    if (activeJob.status === "done" || activeJob.status === "failed") {
+      handledJobRef.current = key;
+      setPollJob(false);
       utils.admin.getStats.invalidate();
       utils.admin.getRecords.invalidate();
-      toast.success(`同步完成：成功 ${data.summary.success} / 失败 ${data.summary.failed} / 跳过 ${data.summary.skipped}`);
-    },
-    onError: (err) => toast.error(`同步失败：${err.message}`),
-  });
+      utils.admin.listSyncJobs.invalidate();
+      if (activeJob.status === "done") {
+        toast.success(`同步完成：成功 ${activeJob.summary.success} / 失败 ${activeJob.summary.failed} / 跳过 ${activeJob.summary.skipped}`);
+      } else {
+        toast.error(`同步失败：${activeJob.error || "任务异常终止"}`);
+      }
+    } else if (activeJob.status === "interrupted") {
+      handledJobRef.current = key;
+      setPollJob(false);
+      utils.admin.listSyncJobs.invalidate();
+      toast.error("同步任务已中断：服务器休眠或重启，可点「继续同步」从断点重跑");
+    }
+  }, [activeJob, utils]);
+
+  // 任务完成后的结果（供下方「同步结果」与「分组」复用）
+  const syncResult = useMemo(() => {
+    if (!activeJob || (activeJob.status !== "done" && activeJob.status !== "failed")) return null;
+    return { batchId: activeJob.batchId, results: activeJob.results, summary: activeJob.summary };
+  }, [activeJob]);
 
   const syncedRecordIds = useMemo(
     () =>
@@ -381,7 +431,6 @@ export default function CloudSync() {
               variant="outline"
               disabled={forwardsQuery.isFetching}
               onClick={() => {
-                setSyncResult(null);
                 setGroupingDone(null);
                 setSelectedIds(new Set());
                 forwardsQuery.refetch();
@@ -406,13 +455,18 @@ export default function CloudSync() {
                 </Button>
                 <Button
                   size="sm"
-                  disabled={selectedIds.size === 0 || runSync.isPending}
-                  onClick={() => runSync.mutate({ forwardIds: Array.from(selectedIds) })}
+                  disabled={selectedIds.size === 0 || startSync.isPending || activeJobRunning}
+                  onClick={() => startSync.mutate({ forwardIds: Array.from(selectedIds) })}
                 >
-                  {runSync.isPending ? (
+                  {startSync.isPending ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                      同步中...
+                      启动中...
+                    </>
+                  ) : activeJobRunning ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                      同步进行中...
                     </>
                   ) : (
                     `开始同步（${selectedIds.size}）`
@@ -479,6 +533,7 @@ export default function CloudSync() {
                             <span className="font-medium text-sm">{f.name}</span>
                             <span className="text-xs font-mono text-muted-foreground">
                               {f.accelerateIp ? `${f.accelerateIp}:${f.acceleratePort}` : `:${f.acceleratePort}`}
+                              {f.accelerateIps && f.accelerateIps.length > 1 && ` · 共 ${f.accelerateIps.length} 个 IP`}
                             </span>
                             {f.status !== 1 && (
                               <Badge variant="outline" className="text-xs">已暂停</Badge>
@@ -501,6 +556,111 @@ export default function CloudSync() {
         </CardContent>
       </Card>
 
+      {/* ── 同步进度（后台任务） ── */}
+      {activeJob && (
+        <Card className="border-white/10 bg-white/5">
+          <CardHeader>
+            <CardTitle className="text-base">
+              同步进度
+              <span className="text-xs font-normal text-muted-foreground ml-2">
+                {activeJob.doneCount} / {activeJob.total} 条
+                {activeJob.status === "running" && activeJob.currentName
+                  ? ` · 正在处理：${activeJob.currentName}`
+                  : ""}
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-primary transition-all"
+                style={{
+                  width: `${activeJob.total > 0 ? Math.round((activeJob.doneCount / activeJob.total) * 100) : 0}%`,
+                }}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              成功 {activeJob.successCount} · 失败 {activeJob.failedCount} · 跳过 {activeJob.skippedCount}
+              {activeJob.status === "running" ? " · 切换页面或关闭浏览器不会中断任务，回来继续看进度" : ""}
+            </p>
+            {activeJob.status === "interrupted" && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-sm text-amber-400 flex-1">{activeJob.error || "任务已中断"}</p>
+                <Button
+                  size="sm"
+                  disabled={resumeSync.isPending}
+                  onClick={() => resumeSync.mutate({ jobId: activeJob.jobId })}
+                >
+                  {resumeSync.isPending ? "继续中..." : "继续同步"}
+                </Button>
+              </div>
+            )}
+            {activeJob.status === "running" && (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {activeJob.results.map((r) => (
+                  <div key={r.forwardId} className="flex items-center gap-2 text-sm">
+                    <span className="flex-1 min-w-0 truncate">{r.name || `转发 #${r.forwardId}`}</span>
+                    {r.status === "pending" ? (
+                      <span className="text-xs text-muted-foreground">等待中</span>
+                    ) : (
+                      statusBadge(r.status)
+                    )}
+                    {r.error && (
+                      <span className="text-xs text-red-400 truncate max-w-[50%]">{r.error}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── 最近的同步任务 ── */}
+      {recentJobs.length > 0 && (
+        <Card className="border-white/10 bg-white/5">
+          <CardHeader>
+            <CardTitle className="text-base">最近的同步任务</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {recentJobs.map((j) => (
+              <div key={j.jobId} className="flex items-center gap-2 text-sm flex-wrap">
+                <span className="text-xs text-muted-foreground">
+                  {new Date(j.createdAt).toLocaleString("zh-CN")}
+                </span>
+                <span className="flex-1 min-w-0">
+                  {j.doneCount} / {j.total} 条 · 成功 {j.successCount} · 失败 {j.failedCount} · 跳过 {j.skippedCount}
+                </span>
+                {j.status === "running" && <Badge>进行中</Badge>}
+                {j.status === "done" && <Badge>已完成</Badge>}
+                {j.status === "failed" && <Badge variant="destructive">失败</Badge>}
+                {j.status === "interrupted" && <Badge variant="secondary">已中断</Badge>}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setActiveJobId(j.jobId);
+                    if (j.status === "running") setPollJob(true);
+                  }}
+                >
+                  查看
+                </Button>
+                {(j.status === "interrupted" || j.status === "failed") && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={resumeSync.isPending}
+                    onClick={() => resumeSync.mutate({ jobId: j.jobId })}
+                  >
+                    继续同步
+                  </Button>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {/* ── 同步结果 ── */}
       {syncResult && (
         <Card className="border-white/10 bg-white/5">
@@ -521,6 +681,7 @@ export default function CloudSync() {
                       <span className="font-medium">{r.name || `转发 #${r.forwardId}`}</span>
                       <span className="text-xs font-mono text-muted-foreground">
                         {r.accelerateIp ? `${r.accelerateIp}:${r.acceleratePort}` : "-"}
+                        {r.accelerateIps && r.accelerateIps.length > 1 && ` · 共 ${r.accelerateIps.length} 个 IP`}
                       </span>
                       {statusBadge(r.status)}
                     </div>
@@ -529,7 +690,9 @@ export default function CloudSync() {
                     {r.status === "success" && (
                       <div className="text-xs text-muted-foreground mt-1">
                         入站 ID {r.inboundId} · {r.protocol?.toUpperCase() || "-"}
-                        {r.vmessLink ? " · 链接已生成" : " · 未生成链接"}
+                        {r.vmessLinks && r.vmessLinks.length > 0
+                          ? ` · 已生成 ${r.vmessLinks.length} 个二维码`
+                          : r.vmessLink ? " · 链接已生成" : " · 未生成链接"}
                       </div>
                     )}
                   </div>

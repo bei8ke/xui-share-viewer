@@ -37,9 +37,14 @@ import {
   SYNC_SETTINGS_KEYS,
   fetchForwardInventory,
   loadSyncSettings,
-  runCloudSync,
   testConnections,
 } from "./cloudSync";
+import {
+  getSyncJob,
+  listSyncJobs,
+  resumeSyncJob,
+  startSyncJob,
+} from "./syncJobs";
 import { createHash } from "crypto";
 
 // ─── Admin guard middleware ───────────────────────────────────────────────────
@@ -84,6 +89,7 @@ export const appRouter = router({
           accelerateIp: r.accelerateIp,
           acceleratePort: r.acceleratePort,
           vmessLink: r.vmessLink,
+          vmessLinks: r.vmessLinks ?? null,
           clashLink: r.clashLink,
           protocol: r.protocol,
           status: r.status,
@@ -316,12 +322,36 @@ export const appRouter = router({
       return fetchForwardInventory(settings);
     }),
 
-    // 对选中的转发执行一次云端同步（只读面板）
-    runCloudSync: adminProcedure
+    // 开始一次云端同步（后台任务）：只创建任务并立即返回 jobId，
+    // 服务端逐条执行、进度写库；前端轮询 getSyncJob 查进度。
+    // 切换页面/关闭浏览器不会中断任务；实例休眠导致中断时可 resumeSyncJob 继续。
+    startCloudSync: adminProcedure
       .input(z.object({ forwardIds: z.array(z.number()).min(1).max(500) }))
       .mutation(async ({ input }) => {
-        const settings = await loadSyncSettings();
-        return runCloudSync(input.forwardIds, settings);
+        return startSyncJob(input.forwardIds);
+      }),
+
+    // 查单个同步任务的进度与逐条结果
+    getSyncJob: adminProcedure
+      .input(z.object({ jobId: z.string().min(1) }))
+      .query(async ({ input }) => {
+        const job = await getSyncJob(input.jobId);
+        if (!job) throw new TRPCError({ code: "NOT_FOUND", message: "任务不存在" });
+        return job;
+      }),
+
+    // 最近的同步任务（进行中/历史）
+    listSyncJobs: adminProcedure
+      .input(z.object({ limit: z.number().min(1).max(20).optional() }).optional())
+      .query(async ({ input }) => {
+        return listSyncJobs(input?.limit ?? 5);
+      }),
+
+    // 从断点继续一个已中断/失败的同步任务（只重跑未完成的条目）
+    resumeSyncJob: adminProcedure
+      .input(z.object({ jobId: z.string().min(1) }))
+      .mutation(async ({ input }) => {
+        return resumeSyncJob(input.jobId);
       }),
 
     // 同步后的分组步骤：自动匹配 或 手动选择分组

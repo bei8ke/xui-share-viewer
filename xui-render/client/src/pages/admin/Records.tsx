@@ -153,18 +153,43 @@ function GroupBadges({ groups }: { groups: { id: number; customerName: string; s
   );
 }
 
-// VMess 二维码弹窗
-function QrPreviewDialog({ vmessLink, onClose }: { vmessLink: string; onClose: () => void }) {
+// VMess 二维码弹窗：下拉选择要看哪一个码（主码 / 备用1 / 备用2…），只显示选中的一个。
+// 只有单条链接的老记录不显示下拉，直接显示那个码。
+function QrPreviewDialog({ links, onClose }: { links: Array<{ ip: string; link: string }>; onClose: () => void }) {
+  const [selected, setSelected] = useState(0);
+  // 换一条记录时回到主码
+  useEffect(() => setSelected(0), [links]);
+  const current = links[Math.min(selected, links.length - 1)];
+  const labelOf = (index: number, ip: string) => (index === 0 ? `主码 ${ip}` : `备用${index} ${ip}`);
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-xs">
         <DialogHeader>
           <DialogTitle className="text-sm">VMess 二维码</DialogTitle>
         </DialogHeader>
-        <div className="flex justify-center p-4">
-          <div className="p-3 bg-white rounded-xl">
-            <QRCodeSVG value={vmessLink} size={192} />
-          </div>
+        <div className="flex flex-col items-center gap-3 p-4">
+          {links.length > 1 && (
+            <Select value={String(selected)} onValueChange={(v) => setSelected(Number(v))}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {links.map((item, index) => (
+                  <SelectItem key={item.ip} value={String(index)}>
+                    {labelOf(index, item.ip)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {current && (
+            <>
+              <span className="text-xs font-mono text-muted-foreground">{current.ip}</span>
+              <div className="p-3 bg-white rounded-xl">
+                <QRCodeSVG value={current.link} size={192} />
+              </div>
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -180,11 +205,39 @@ type RecordWithGroups = {
   protocol: string | null;
   status: string;
   vmessLink: string | null;
+  /** 全部加速 IP 的链接 JSON（[{ip, link}]）；为空时回退到单条 vmessLink */
+  vmessLinks?: string | null;
   clashLink: string | null;
   note: string | null;
   createdAt: Date;
   groups: { id: number; customerName: string; groupToken: string; status: string }[];
 };
+
+/** 安全解析 vmessLinks JSON；解析失败或为空时回退到主链接（单条） */
+function getRecordLinks(record: RecordWithGroups): Array<{ ip: string; link: string }> {
+  if (record.vmessLinks) {
+    try {
+      const parsed = JSON.parse(record.vmessLinks) as Array<{ ip?: unknown; link?: unknown }>;
+      if (Array.isArray(parsed)) {
+        const links = parsed
+          .filter((e) => e && typeof e.link === "string" && e.link)
+          .map((e) => ({
+            ip: typeof e.ip === "string" && e.ip ? e.ip : record.accelerateIp,
+            link: e.link as string,
+          }));
+        if (links.length > 0) return links;
+      }
+    } catch {
+      // 解析失败则回退到主链接
+    }
+  }
+  return record.vmessLink ? [{ ip: record.accelerateIp, link: record.vmessLink }] : [];
+}
+
+/** 该记录的二维码个数 */
+function countVmessLinks(record: RecordWithGroups): number {
+  return getRecordLinks(record).length;
+}
 
 // 单行记录渲染（供平铺和分组两种模式复用）
 function RecordRow({
@@ -225,7 +278,10 @@ function RecordRow({
       <TableCell className="font-mono text-xs max-w-[140px] truncate">{record.panelId}</TableCell>
       <TableCell className="text-sm max-w-[100px] truncate">{record.remark || "-"}</TableCell>
       <TableCell className="font-mono text-xs whitespace-nowrap">
-        {record.accelerateIp}:{record.acceleratePort}
+        <div>{record.accelerateIp}:{record.acceleratePort}</div>
+        {countVmessLinks(record) > 1 && (
+          <div className="text-[10px] text-muted-foreground">共 {countVmessLinks(record)} 个 IP</div>
+        )}
       </TableCell>
       <TableCell>
         <Badge variant="outline" className="text-xs">
@@ -306,7 +362,7 @@ export default function Records() {
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showAddToGroup, setShowAddToGroup] = useState(false);
   const [showAddManual, setShowAddManual] = useState(false);
-  const [qrVmessLink, setQrVmessLink] = useState<string | null>(null);
+  const [qrLinks, setQrLinks] = useState<Array<{ ip: string; link: string }> | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
   const [showBatchDeleteConfirm, setShowBatchDeleteConfirm] = useState(false);
 
@@ -554,7 +610,7 @@ export default function Records() {
                       selected={selectedIds.has(record.id)}
                       onToggle={() => toggleSelect(record.id)}
                       onDelete={() => setDeleteConfirmId(record.id)}
-                      onShowQr={() => setQrVmessLink(record.vmessLink!)}
+                      onShowQr={() => setQrLinks(getRecordLinks(record))}
                       copyText={copyText}
                       showGroupCol={true}
                     />
@@ -607,7 +663,7 @@ export default function Records() {
                               selected={selectedIds.has(record.id)}
                               onToggle={() => toggleSelect(record.id)}
                               onDelete={() => setDeleteConfirmId(record.id)}
-                              onShowQr={() => setQrVmessLink(record.vmessLink!)}
+                              onShowQr={() => setQrLinks(getRecordLinks(record))}
                               copyText={copyText}
                               showGroupCol={false}
                             />
@@ -635,7 +691,7 @@ export default function Records() {
                               selected={selectedIds.has(record.id)}
                               onToggle={() => toggleSelect(record.id)}
                               onDelete={() => setDeleteConfirmId(record.id)}
-                              onShowQr={() => setQrVmessLink(record.vmessLink!)}
+                              onShowQr={() => setQrLinks(getRecordLinks(record))}
                               copyText={copyText}
                               showGroupCol={false}
                             />
@@ -679,8 +735,8 @@ export default function Records() {
         onSuccess={() => refetch()}
       />
 
-      {qrVmessLink && (
-        <QrPreviewDialog vmessLink={qrVmessLink} onClose={() => setQrVmessLink(null)} />
+      {qrLinks && (
+        <QrPreviewDialog links={qrLinks} onClose={() => setQrLinks(null)} />
       )}
 
       {/* 单条删除确认 */}
