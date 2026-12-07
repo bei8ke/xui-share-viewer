@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,12 +79,11 @@ export default function ApiKeys() {
 
   const handleCopyKey = async () => {
     if (!createdKey) return;
-    try {
-      await navigator.clipboard.writeText(createdKey);
+    if (await copyTextToClipboard(createdKey)) {
       setCopied(true);
       toast.success("密钥已复制");
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error("复制失败");
     }
   };

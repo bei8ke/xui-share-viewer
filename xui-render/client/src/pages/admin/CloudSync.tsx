@@ -2,6 +2,7 @@
 // 全程手动触发，没有定时任务；对 x-ui 面板只读，不改任何入站配置。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -234,12 +235,8 @@ export default function CloudSync() {
   });
 
   const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success("已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(text)) toast.success("已复制");
+    else toast.error("复制失败");
   };
 
   const statusBadge = (status: string) => {

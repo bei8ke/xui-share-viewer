@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   Sheet,
   SheetContent,
@@ -19,12 +20,8 @@ export default function GroupDetailSheet({ groupId, onClose }: Props) {
   const { data, isLoading } = trpc.admin.getGroupDetail.useQuery({ groupId });
 
   const copyText = async (text: string, label = "已复制") => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(label);
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(text)) toast.success(label);
+    else toast.error("复制失败");
   };
 
   const shareLink = data?.group

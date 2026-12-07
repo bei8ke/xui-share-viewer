@@ -36,6 +36,7 @@ import CreateGroupDialog from "./CreateGroupDialog";
 import AddToGroupDialog from "./AddToGroupDialog";
 import AddManualRecordDialog from "./AddManualRecordDialog";
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 
 type FilterType = "all" | "assigned" | "unassigned";
 type ViewMode = "flat" | "grouped";
@@ -406,12 +407,8 @@ export default function Records() {
   };
 
   const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success("已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(text)) toast.success("已复制");
+    else toast.error("复制失败");
   };
 
   // 导出 CSV（与本地端工具相同的字段：序号,面板IP,名称,加速IP:端口,协议,协议链接,状态,错误信息）

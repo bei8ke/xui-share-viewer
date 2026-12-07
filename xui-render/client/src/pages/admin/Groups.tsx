@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,12 +57,8 @@ export default function Groups() {
 
   const copyLink = async (groupToken: string) => {
     const link = `${window.location.origin}/s/${groupToken}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success("链接已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(link)) toast.success("链接已复制");
+    else toast.error("复制失败");
   };
 
   const editTarget = groups.find((g) => g.id === editGroupId) ?? null;

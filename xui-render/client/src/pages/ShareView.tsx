@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useParams } from "wouter";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -16,12 +17,11 @@ type ViewMode = "card" | "list";
 function CopyButton({ text, label }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextToClipboard(text)) {
       setCopied(true);
       toast.success("已复制到剪贴板");
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error("复制失败，请手动复制");
     }
   }, [text]);
@@ -166,6 +166,9 @@ function getRecordLinks(record: RecordData): RecordLink[] {
   }
   return record.vmessLink ? [{ ip: record.accelerateIp, link: record.vmessLink }] : [];
 }
+
+/** 客户页面二维码标签：不显示真实 IP，只显示 主码 / 备用1 / 备用2… */
+const linkLabel = (i: number) => (i === 0 ? "主码" : `备用${i}`);
 
 // ─── 节点备注钩子（存储在 localStorage） ─────────────────────────────────────
 function useLocalRemark(token: string, recordId: number) {
@@ -470,7 +473,7 @@ function RecordCard({ record, index, token }: { record: RecordData; index: numbe
           <InlineQrCode
             key={l.ip}
             value={l.link}
-            title={links.length > 1 ? `二维码（VMess · ${l.ip}）` : undefined}
+            title={links.length > 1 ? `二维码（VMess · ${linkLabel(i)}）` : undefined}
             expanded={qrExpanded.has(i)}
             onToggle={() => toggleQr(i)}
           />
@@ -576,9 +579,9 @@ function RecordListRow({ record, index, token }: { record: RecordData; index: nu
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 justify-items-center">
-              {links.map((l) => (
+              {links.map((l, i) => (
                 <div key={l.ip} className="flex flex-col items-center gap-1.5">
-                  <div className="text-xs text-white/50 font-mono">{l.ip}</div>
+                  <div className="text-xs text-white/50">{linkLabel(i)}</div>
                   <div className="p-2 bg-white rounded-xl inline-block">
                     <QRCodeSVG value={l.link} size={140} />
                   </div>

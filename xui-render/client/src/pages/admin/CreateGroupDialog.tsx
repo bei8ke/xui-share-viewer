@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import {
   Dialog,
@@ -56,12 +57,11 @@ export default function CreateGroupDialog({ open, onClose, selectedIds, onSucces
 
   const handleCopy = async () => {
     if (!createdLink) return;
-    try {
-      await navigator.clipboard.writeText(createdLink);
+    if (await copyTextToClipboard(createdLink)) {
       setCopied(true);
       toast.success("链接已复制");
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error("复制失败");
     }
   };

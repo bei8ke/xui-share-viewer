@@ -1,4 +1,5 @@
 // 手动生成二维码（从本地端工具迁移而来，无需连接任何面板）
+import { copyTextToClipboard } from "@/lib/clipboard";
 // 链接生成公式与本地端 generateManualQR 完全一致。
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -163,12 +164,8 @@ export default function ManualQr() {
   };
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success("链接已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(link)) toast.success("链接已复制");
+    else toast.error("复制失败");
   };
 
   const downloadPng = () => {

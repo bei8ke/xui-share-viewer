@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export default function Links() {
       // 自动复制新链接
       if (data.groupToken) {
         const newLink = `${window.location.origin}/s/${data.groupToken}`;
-        navigator.clipboard.writeText(newLink).catch(() => {});
+        void copyTextToClipboard(newLink);
         toast.info("新链接已自动复制到剪贴板");
       }
     },
@@ -66,12 +67,8 @@ export default function Links() {
 
   const copyLink = async (groupToken: string) => {
     const link = `${window.location.origin}/s/${groupToken}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success("链接已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(link)) toast.success("链接已复制");
+    else toast.error("复制失败");
   };
 
   const openLink = (groupToken: string) => {
