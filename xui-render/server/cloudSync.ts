@@ -486,7 +486,12 @@ export async function processSyncItem(
   panelUrl: string,
   batchId: string
 ): Promise<{ result: SyncItemResult; upsert?: SyncUpsertData }> {
-  const accelerateIps = f.accelerateIps?.length ? f.accelerateIps : f.accelerateIp ? [f.accelerateIp] : [];
+  // 空 IP 绝不能进入链接生成：否则 vmess 的 add 为空、扫码后地址栏空白。
+  // （任务快照曾把 IP 存成字符串数组，旧解析按 {ip,link} 对象取 .ip 得到
+  // undefined，生成过一批空地址链接；这里过滤后若无可用 IP 直接跳过。）
+  const accelerateIps = (f.accelerateIps?.length ? f.accelerateIps : f.accelerateIp ? [f.accelerateIp] : []).filter(
+    (ip): ip is string => typeof ip === "string" && ip.length > 0
+  );
   const base: Omit<SyncItemResult, "status"> = {
     forwardId: f.id,
     name: f.name,
@@ -498,9 +503,9 @@ export async function processSyncItem(
     acceleratePort: f.acceleratePort,
   };
 
-  // 映射失败（无远程地址 / 无加速 IP）
-  if (f.mappingError || !f.panelIp || !f.accelerateIp) {
-    return { result: { ...base, status: "skipped", error: f.mappingError || "映射信息不完整" } };
+  // 映射失败（无远程地址 / 无加速 IP / 过滤后无可用 IP）
+  if (f.mappingError || !f.panelIp || !f.accelerateIp || accelerateIps.length === 0) {
+    return { result: { ...base, status: "skipped", error: f.mappingError || "映射信息不完整（无可用加速 IP）" } };
   }
 
   if (!panel.session.ok) {

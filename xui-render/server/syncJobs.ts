@@ -92,6 +92,30 @@ function parseLinks(json: string | null | undefined): Array<{ ip: string; link: 
   return undefined;
 }
 
+/**
+ * 解析任务快照里的加速 IP 列表。
+ * 注意：startSyncJob 存的是字符串数组 JSON（["1.2.3.4", ...]），不是 [{ip, link}]；
+ * 旧版 parseLinks 按对象解析再取 .ip 会得到 [undefined, undefined]，导致后续
+ * 生成的链接地址为空（扫码后地址栏空白，节点无法使用）。两种形状都兼容。
+ */
+function parseIpList(json: string | null | undefined): string[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    for (const e of parsed) {
+      if (typeof e === "string" && e) out.push(e);
+      else if (e && typeof e === "object" && typeof (e as { ip?: unknown }).ip === "string" && (e as { ip: string }).ip) {
+        out.push((e as { ip: string }).ip);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 function itemToResult(row: typeof syncJobItems.$inferSelect): SyncJobItemResult {
   return {
     forwardId: row.forwardId,
@@ -100,7 +124,7 @@ function itemToResult(row: typeof syncJobItems.$inferSelect): SyncJobItemResult 
     panelIp: row.panelIp || "",
     inboundPort: row.inboundPort,
     accelerateIp: row.accelerateIp || "",
-    accelerateIps: parseLinks(row.accelerateIps)?.map((l) => l.ip) ?? (row.accelerateIp ? [row.accelerateIp] : []),
+    accelerateIps: parseIpList(row.accelerateIps).length > 0 ? parseIpList(row.accelerateIps) : row.accelerateIp ? [row.accelerateIp] : [],
     acceleratePort: row.acceleratePort,
     inboundId: row.inboundId ?? undefined,
     protocol: row.protocol ?? undefined,
@@ -276,7 +300,7 @@ export async function executeSyncJob(jobId: string): Promise<void> {
         panelIp: item.panelIp || "",
         inboundPort: item.inboundPort,
         accelerateIp: item.accelerateIp || "",
-        accelerateIps: parseLinks(item.accelerateIps)?.map((l) => l.ip) ?? [],
+        accelerateIps: parseIpList(item.accelerateIps),
         acceleratePort: item.acceleratePort,
       };
       const panelUrl = `http://${snapshot.panelIp}:${settings.xuiPanelPort}`;
