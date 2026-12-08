@@ -102,7 +102,7 @@ function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: stri
       <button
         ref={btnRef}
         onClick={toggle}
-        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+        className="flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
         title="一键导入 Clash"
       >
         <Zap className="w-3 h-3" />
@@ -113,13 +113,13 @@ function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: stri
         <div
           ref={menuRef}
           style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 9999 }}
-          className="min-w-[180px] rounded-lg border border-border bg-popover shadow-lg py-1"
+          className="min-w-[180px] rounded-2xl border border-zinc-200 bg-white text-zinc-700 shadow-xl py-1"
         >
           {CLASH_CLIENTS.map((c) => (
             <button
               key={c.scheme}
               onClick={() => handleImport(c.scheme)}
-              className="w-full text-left px-3 py-1.5 text-xs hover:bg-accent transition-colors"
+              className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-100 transition-colors"
             >
               {c.label}
             </button>
@@ -134,7 +134,7 @@ function ClashImportDropdown({ clashLink, onStopPropagation }: { clashLink: stri
 // 分组标签
 function GroupBadges({ groups }: { groups: { id: number; customerName: string; status: string }[] }) {
   if (!groups || groups.length === 0) {
-    return <span className="text-muted-foreground text-xs">未分配</span>;
+    return <span className="text-zinc-400 text-xs">未分配</span>;
   }
   return (
     <div className="flex flex-wrap gap-1">
@@ -142,10 +142,10 @@ function GroupBadges({ groups }: { groups: { id: number; customerName: string; s
         <Badge
           key={g.id}
           variant="outline"
-          className={`text-xs px-1.5 py-0 font-normal ${
+          className={`text-xs px-2 py-0 font-normal rounded-full ${
             g.status === "active"
-              ? "border-emerald-500/40 text-emerald-400"
-              : "border-amber-500/40 text-amber-400"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+              : "border-amber-200 bg-amber-50 text-amber-600"
           }`}
         >
           {g.customerName}
@@ -241,13 +241,13 @@ function countVmessLinks(record: RecordWithGroups): number {
   return getRecordLinks(record).length;
 }
 
-/** 协议配色（描边线条风：只用细边框 +  muted 彩色文字） */
+/** 协议配色（浅色圆润风：淡色底 + 彩色文字 + 圆角徽章） */
 const PROTOCOL_STYLE: Record<string, string> = {
-  vmess: "border-sky-500/40 text-sky-400",
-  vless: "border-violet-500/40 text-violet-400",
-  trojan: "border-amber-500/40 text-amber-400",
-  ss: "border-emerald-500/40 text-emerald-400",
-  shadowsocks: "border-emerald-500/40 text-emerald-400",
+  vmess: "border-sky-200 bg-sky-50 text-sky-600",
+  vless: "border-violet-200 bg-violet-50 text-violet-600",
+  trojan: "border-amber-200 bg-amber-50 text-amber-600",
+  ss: "border-emerald-200 bg-emerald-50 text-emerald-600",
+  shadowsocks: "border-emerald-200 bg-emerald-50 text-emerald-600",
 };
 
 /** 状态：小圆点 + 文字，不用填充色块 */
@@ -271,29 +271,29 @@ function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center py-20 px-6 text-center animate-in fade-in duration-300">
-      <div className="w-14 h-14 rounded-full border border-white/10 flex items-center justify-center text-muted-foreground">
+      <div className="w-14 h-14 rounded-full border border-zinc-200 bg-white shadow-sm flex items-center justify-center text-zinc-400">
         <Database className="w-6 h-6" strokeWidth={1.25} />
       </div>
-      <h3 className="mt-5 text-base font-medium">
+      <h3 className="mt-5 text-base font-medium text-zinc-900">
         {searching ? "没有匹配的记录" : "暂无记录"}
       </h3>
-      <p className="mt-1.5 text-sm text-muted-foreground max-w-sm">
+      <p className="mt-1.5 text-sm text-zinc-500 max-w-sm">
         {searching
           ? "试试换个关键词，或清除搜索查看全部记录。"
           : "还没有同步或录入任何节点，先从云端同步一条试试。"}
       </p>
       <div className="mt-6 flex items-center gap-2">
         {searching ? (
-          <Button variant="outline" size="sm" onClick={onClearSearch}>
+          <Button variant="outline" size="sm" className="border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 rounded-full" onClick={onClearSearch}>
             清除搜索
           </Button>
         ) : (
           <>
-            <Button size="sm" onClick={onGoSync}>
+            <Button size="sm" className="bg-zinc-900 text-white hover:bg-zinc-800 rounded-full shadow-sm" onClick={onGoSync}>
               <Cloud className="w-4 h-4 mr-1.5" />
               去云端同步
             </Button>
-            <Button variant="outline" size="sm" onClick={onManual}>
+            <Button variant="outline" size="sm" className="border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 rounded-full" onClick={onManual}>
               <PlusCircle className="w-4 h-4 mr-1.5" />
               手动录入节点
             </Button>
@@ -309,10 +309,10 @@ function TableSkeleton({ colSpan }: { colSpan: number }) {
   return (
     <>
       {Array.from({ length: 5 }).map((_, i) => (
-        <TableRow key={i} className="border-white/5 hover:bg-transparent">
+        <TableRow key={i} className="border-zinc-100 hover:bg-transparent">
           <TableCell colSpan={colSpan} className="py-4">
             <div
-              className="h-3.5 rounded bg-white/5 animate-pulse"
+              className="h-3.5 rounded-full bg-zinc-200/70 animate-pulse"
               style={{ width: `${88 - i * 6}%` }}
             />
           </TableCell>
@@ -342,14 +342,14 @@ function RecordRow({
   showGroupCol: boolean;
   index: number;
 }) {
-  const status = STATUS_META[record.status] || { label: record.status, dot: "bg-muted-foreground" };
+  const status = STATUS_META[record.status] || { label: record.status, dot: "bg-zinc-400" };
   const protocol = (record.protocol || "vmess").toLowerCase();
   const linkCount = countVmessLinks(record);
 
   return (
     <TableRow
-      className={`group border-white/5 cursor-pointer transition-colors animate-in fade-in duration-300 hover:bg-white/[0.03] ${
-        selected ? "bg-white/[0.05]" : ""
+      className={`group border-zinc-100 cursor-pointer transition-colors animate-in fade-in duration-300 hover:bg-zinc-50 ${
+        selected ? "bg-zinc-100/80" : ""
       }`}
       style={{ animationDelay: `${Math.min(index, 12) * 25}ms` }}
       onClick={onToggle}
@@ -357,33 +357,33 @@ function RecordRow({
       <TableCell onClick={(e) => e.stopPropagation()}>
         <Checkbox checked={selected} onCheckedChange={onToggle} />
       </TableCell>
-      <TableCell className="font-mono text-xs max-w-[140px] truncate">{record.panelId}</TableCell>
-      <TableCell className="text-sm max-w-[100px] truncate">{record.remark || "-"}</TableCell>
-      <TableCell className="font-mono text-xs whitespace-nowrap">
+      <TableCell className="font-mono text-xs text-zinc-600 max-w-[140px] truncate">{record.panelId}</TableCell>
+      <TableCell className="text-sm text-zinc-700 max-w-[100px] truncate">{record.remark || "-"}</TableCell>
+      <TableCell className="font-mono text-xs text-zinc-700 whitespace-nowrap">
         <div className="flex items-center gap-1.5">
           <span>{record.accelerateIp}:{record.acceleratePort}</span>
           <button
             onClick={(e) => { e.stopPropagation(); copyText(`${record.accelerateIp}:${record.acceleratePort}`); }}
-            className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground"
+            className="opacity-0 group-hover:opacity-100 transition-opacity text-zinc-400 hover:text-zinc-700"
             title="复制加速 IP:端口"
           >
             <Copy className="w-3 h-3" />
           </button>
         </div>
         {linkCount > 1 && (
-          <div className="text-[10px] text-muted-foreground mt-0.5">共 {linkCount} 个 IP</div>
+          <div className="text-[10px] text-zinc-400 mt-0.5">共 {linkCount} 个 IP</div>
         )}
       </TableCell>
       <TableCell>
         <Badge
           variant="outline"
-          className={`text-xs font-normal ${PROTOCOL_STYLE[protocol] || "border-white/20 text-muted-foreground"}`}
+          className={`text-xs font-normal rounded-full ${PROTOCOL_STYLE[protocol] || "border-zinc-200 bg-zinc-50 text-zinc-500"}`}
         >
           {(record.protocol || "vmess").toUpperCase()}
         </Badge>
       </TableCell>
       <TableCell>
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 text-xs text-zinc-600 whitespace-nowrap">
           <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
           {status.label}
         </span>
@@ -397,13 +397,13 @@ function RecordRow({
         {record.vmessLink ? (
           <button
             onClick={(e) => { e.stopPropagation(); copyText(record.vmessLink!); }}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            className="flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
           >
             <Copy className="w-3 h-3" />
             复制
           </button>
         ) : (
-          <span className="text-muted-foreground text-xs">-</span>
+          <span className="text-zinc-400 text-xs">-</span>
         )}
       </TableCell>
       <TableCell>
@@ -411,7 +411,7 @@ function RecordRow({
           <div className="flex items-center gap-1.5">
             <button
               onClick={(e) => { e.stopPropagation(); copyText(record.clashLink!); }}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              className="flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
             >
               <Copy className="w-3 h-3" />
               复制
@@ -422,29 +422,29 @@ function RecordRow({
             />
           </div>
         ) : (
-          <span className="text-muted-foreground text-xs">-</span>
+          <span className="text-zinc-400 text-xs">-</span>
         )}
       </TableCell>
       <TableCell>
         {record.vmessLink ? (
           <button
             onClick={(e) => { e.stopPropagation(); onShowQr(); }}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            className="flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
           >
             <QrCode className="w-3 h-3" />
             查看
           </button>
         ) : (
-          <span className="text-muted-foreground text-xs">-</span>
+          <span className="text-zinc-400 text-xs">-</span>
         )}
       </TableCell>
-      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+      <TableCell className="text-xs text-zinc-400 whitespace-nowrap">
         {new Date(record.createdAt).toLocaleString("zh-CN")}
       </TableCell>
       <TableCell onClick={(e) => e.stopPropagation()}>
         <button
           onClick={onDelete}
-          className="text-muted-foreground hover:text-red-400 transition-colors p-1 rounded"
+          className="text-zinc-400 hover:text-red-500 transition-colors p-1 rounded"
           title="删除"
         >
           <Trash2 className="w-3.5 h-3.5" />
@@ -596,24 +596,24 @@ export default function Records() {
 
   const tableHeader = (showGroupCol: boolean) => (
     <TableHeader>
-      <TableRow className="border-white/10 hover:bg-transparent">
+      <TableRow className="border-zinc-100 hover:bg-transparent">
         <TableHead className="w-10">
           <Checkbox
             checked={visibleRecords.length > 0 && selectedIds.size === visibleRecords.length}
             onCheckedChange={toggleSelectAll}
           />
         </TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">面板 ID</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">备注</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">加速IP:端口</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">协议</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">状态</TableHead>
-        {showGroupCol && <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">所属分组</TableHead>}
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">VMess 链接</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">Clash 订阅</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">二维码</TableHead>
-        <TableHead className="text-[11px] font-medium tracking-wider text-muted-foreground">创建时间</TableHead>
-        <TableHead className="w-16 text-[11px] font-medium tracking-wider text-muted-foreground">操作</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">面板 ID</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">备注</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">加速IP:端口</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">协议</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">状态</TableHead>
+        {showGroupCol && <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">所属分组</TableHead>}
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">VMess 链接</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">Clash 订阅</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">二维码</TableHead>
+        <TableHead className="text-[11px] font-medium tracking-wider text-zinc-400">创建时间</TableHead>
+        <TableHead className="w-16 text-[11px] font-medium tracking-wider text-zinc-400">操作</TableHead>
       </TableRow>
     </TableHeader>
   );
@@ -628,17 +628,17 @@ export default function Records() {
   const searching = search.trim().length > 0;
 
   return (
-    <div className="p-6 md:p-8 space-y-6 animate-in fade-in duration-300">
+    <div className="min-h-full bg-[#f8f7f5] text-zinc-800 p-6 md:p-8 space-y-6 animate-in fade-in duration-300">
       {/* 页头 */}
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight">所有记录</h2>
-        <p className="text-muted-foreground mt-1 text-sm">
+        <h2 className="text-2xl font-semibold tracking-tight text-zinc-900">所有记录</h2>
+        <p className="text-zinc-500 mt-1 text-sm">
           共 {records.length} 条记录
           {searching && (
             <span className="ml-2">· 找到 {visibleRecords.length} 条</span>
           )}
           {selectedIds.size > 0 && (
-            <span className="ml-2 text-primary font-medium">已选 {selectedIds.size} 条</span>
+            <span className="ml-2 text-zinc-900 font-medium">已选 {selectedIds.size} 条</span>
           )}
         </p>
       </div>
@@ -648,15 +648,17 @@ export default function Records() {
         {statCards.map((s) => (
           <div
             key={s.label}
-            className="rounded-xl border border-white/10 bg-white/[0.02] px-5 py-4 flex items-center justify-between transition-colors hover:border-white/20"
+            className="rounded-3xl border border-zinc-200 bg-white px-5 py-4 flex items-center justify-between shadow-[0_1px_2px_rgba(16,24,40,0.05)] transition-colors hover:border-zinc-300"
           >
             <div>
-              <p className="text-xs text-muted-foreground">{s.label}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums leading-none">
+              <p className="text-xs text-zinc-500">{s.label}</p>
+              <p className="mt-1.5 text-2xl font-semibold tabular-nums leading-none text-zinc-900">
                 {isLoading ? "—" : s.value}
               </p>
             </div>
-            <s.icon className="w-5 h-5 text-muted-foreground" strokeWidth={1.5} />
+            <div className="w-9 h-9 rounded-full bg-zinc-100 flex items-center justify-center">
+              <s.icon className="w-[18px] h-[18px] text-zinc-500" strokeWidth={1.75} />
+            </div>
           </div>
         ))}
       </div>
@@ -664,17 +666,17 @@ export default function Records() {
       {/* 工具栏：搜索 + 筛选 + 视图切换 + 操作 */}
       <div className="flex items-center gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索备注 / 面板 ID / 加速 IP…"
-            className="w-full h-9 rounded-lg border border-white/10 bg-transparent pl-9 pr-8 text-sm placeholder:text-muted-foreground focus:outline-none focus:border-white/25 transition-colors"
+            className="w-full h-10 rounded-full border border-zinc-200 bg-white pl-10 pr-9 text-sm text-zinc-800 placeholder:text-zinc-400 shadow-[0_1px_2px_rgba(16,24,40,0.04)] focus:outline-none focus:border-zinc-400 transition-colors"
           />
           {search && (
             <button
               onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 transition-colors"
               title="清除搜索"
             >
               <X className="w-3.5 h-3.5" />
@@ -683,22 +685,22 @@ export default function Records() {
         </div>
 
         <Select value={filter} onValueChange={(v) => { setFilter(v as FilterType); setSelectedIds(new Set()); }}>
-          <SelectTrigger className="w-36 border-white/10 bg-transparent">
+          <SelectTrigger className="w-36 h-10 bg-white border-zinc-200 text-zinc-700 rounded-full shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部记录</SelectItem>
-            <SelectItem value="unassigned">未分配</SelectItem>
-            <SelectItem value="assigned">已分配</SelectItem>
+          <SelectContent className="bg-white text-zinc-800 border-zinc-200 shadow-xl rounded-2xl">
+            <SelectItem value="all" className="focus:bg-zinc-100 focus:text-zinc-900">全部记录</SelectItem>
+            <SelectItem value="unassigned" className="focus:bg-zinc-100 focus:text-zinc-900">未分配</SelectItem>
+            <SelectItem value="assigned" className="focus:bg-zinc-100 focus:text-zinc-900">已分配</SelectItem>
           </SelectContent>
         </Select>
 
-        {/* 视图切换：线条分段控件 */}
-        <div className="flex rounded-lg border border-white/10 p-0.5">
+        {/* 视图切换：圆角分段控件 */}
+        <div className="flex rounded-full border border-zinc-200 bg-white p-1 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
           <button
             onClick={() => setViewMode("flat")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md transition-colors ${
-              viewMode === "flat" ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-full transition-colors ${
+              viewMode === "flat" ? "bg-zinc-900 text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900"
             }`}
             title="平铺展示"
           >
@@ -707,8 +709,8 @@ export default function Records() {
           </button>
           <button
             onClick={() => setViewMode("grouped")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md transition-colors ${
-              viewMode === "grouped" ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-full transition-colors ${
+              viewMode === "grouped" ? "bg-zinc-900 text-white shadow-sm" : "text-zinc-500 hover:text-zinc-900"
             }`}
             title="按分组展示"
           >
@@ -719,17 +721,17 @@ export default function Records() {
 
         <div className="flex-1" />
 
-        <Button variant="outline" size="sm" className="border-white/10 bg-transparent hover:bg-white/5" onClick={() => refetch()}>
+        <Button variant="outline" size="sm" className="h-10 border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 rounded-full shadow-[0_1px_2px_rgba(16,24,40,0.04)]" onClick={() => refetch()}>
           <RefreshCw className="w-4 h-4 mr-1.5" />
           刷新
         </Button>
 
-        <Button variant="outline" size="sm" className="border-white/10 bg-transparent hover:bg-white/5" onClick={exportCsv}>
+        <Button variant="outline" size="sm" className="h-10 border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 rounded-full shadow-[0_1px_2px_rgba(16,24,40,0.04)]" onClick={exportCsv}>
           <Download className="w-4 h-4 mr-1.5" />
           导出 CSV
         </Button>
 
-        <Button size="sm" variant="outline" className="border-white/10 bg-transparent hover:bg-white/5" onClick={() => setShowAddManual(true)}>
+        <Button size="sm" variant="outline" className="h-10 border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 rounded-full shadow-[0_1px_2px_rgba(16,24,40,0.04)]" onClick={() => setShowAddManual(true)}>
           <PlusCircle className="w-4 h-4 mr-1.5" />
           手动录入节点
         </Button>
@@ -737,7 +739,7 @@ export default function Records() {
 
       {/* 平铺模式 */}
       {viewMode === "flat" && (
-        <div className="rounded-xl border border-white/10 overflow-hidden">
+        <div className="rounded-3xl border border-zinc-200 bg-white overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
           <div className="overflow-x-auto">
             <Table>
               {tableHeader(true)}
@@ -780,15 +782,15 @@ export default function Records() {
       {viewMode === "grouped" && (
         <div className="space-y-6">
           {isLoading ? (
-            <div className="rounded-xl border border-white/10 overflow-hidden">
+            <div className="rounded-3xl border border-zinc-200 bg-white overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
               <div className="p-6 space-y-3">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="h-3.5 rounded bg-white/5 animate-pulse" style={{ width: `${85 - i * 8}%` }} />
+                  <div key={i} className="h-3.5 rounded-full bg-zinc-200/70 animate-pulse" style={{ width: `${85 - i * 8}%` }} />
                 ))}
               </div>
             </div>
           ) : visibleRecords.length === 0 ? (
-            <div className="rounded-xl border border-white/10 overflow-hidden">
+            <div className="rounded-3xl border border-zinc-200 bg-white overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
               <EmptyState
                 searching={searching}
                 onClearSearch={() => setSearch("")}
@@ -801,15 +803,15 @@ export default function Records() {
             return (
               <>
                 {grps.map((g) => (
-                  <div key={g.groupId} className="rounded-xl border border-white/10 overflow-hidden">
-                    <div className="flex items-center gap-3 px-5 py-3.5 border-b border-white/10 bg-white/[0.02]">
-                      <Layers className="w-4 h-4 text-muted-foreground" strokeWidth={1.5} />
-                      <span className="font-medium text-sm">{g.groupName}</span>
-                      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <div key={g.groupId} className="rounded-3xl border border-zinc-200 bg-white overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
+                    <div className="flex items-center gap-3 px-5 py-3.5 border-b border-zinc-100 bg-zinc-50">
+                      <Layers className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+                      <span className="font-medium text-sm text-zinc-900">{g.groupName}</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
                         <span className={`w-1.5 h-1.5 rounded-full ${g.status === "active" ? "bg-emerald-400" : "bg-amber-400"}`} />
                         {g.status === "active" ? "启用" : "禁用"}
                       </span>
-                      <span className="text-xs text-muted-foreground ml-auto">{g.records.length} 条记录</span>
+                      <span className="text-xs text-zinc-400 ml-auto">{g.records.length} 条记录</span>
                     </div>
                     <div className="overflow-x-auto">
                       <Table>
@@ -834,11 +836,11 @@ export default function Records() {
                   </div>
                 ))}
                 {ungrouped.length > 0 && (
-                  <div className="rounded-xl border border-white/10 overflow-hidden">
-                    <div className="flex items-center gap-3 px-5 py-3.5 border-b border-white/10 bg-white/[0.02]">
-                      <Layers className="w-4 h-4 text-muted-foreground" strokeWidth={1.5} />
-                      <span className="font-medium text-sm text-muted-foreground">未分配</span>
-                      <span className="text-xs text-muted-foreground ml-auto">{ungrouped.length} 条记录</span>
+                  <div className="rounded-3xl border border-zinc-200 bg-white overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.05)]">
+                    <div className="flex items-center gap-3 px-5 py-3.5 border-b border-zinc-100 bg-zinc-50">
+                      <Layers className="w-4 h-4 text-zinc-400" strokeWidth={1.5} />
+                      <span className="font-medium text-sm text-zinc-500">未分配</span>
+                      <span className="text-xs text-zinc-400 ml-auto">{ungrouped.length} 条记录</span>
                     </div>
                     <div className="overflow-x-auto">
                       <Table>
@@ -870,22 +872,22 @@ export default function Records() {
 
       {/* 选中后的悬浮操作条 */}
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border border-white/10 bg-zinc-900/90 backdrop-blur px-2 py-1.5 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <span className="text-xs text-muted-foreground pl-3 pr-2 whitespace-nowrap">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border border-zinc-200 bg-white/95 backdrop-blur px-2 py-1.5 shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <span className="text-xs text-zinc-500 pl-3 pr-2 whitespace-nowrap">
             已选 {selectedIds.size} 条
           </span>
-          <Button size="sm" variant="ghost" className="h-8 rounded-full text-xs" onClick={() => setShowCreateGroup(true)}>
+          <Button size="sm" variant="ghost" className="h-8 rounded-full text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900" onClick={() => setShowCreateGroup(true)}>
             <FolderPlus className="w-3.5 h-3.5 mr-1.5" />
             创建分组
           </Button>
-          <Button size="sm" variant="ghost" className="h-8 rounded-full text-xs" onClick={() => setShowAddToGroup(true)}>
+          <Button size="sm" variant="ghost" className="h-8 rounded-full text-xs text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900" onClick={() => setShowAddToGroup(true)}>
             <FolderSymlink className="w-3.5 h-3.5 mr-1.5" />
             添加到分组
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-8 rounded-full text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10"
+            className="h-8 rounded-full text-xs text-red-500 hover:text-red-600 hover:bg-red-50"
             onClick={() => setShowBatchDeleteConfirm(true)}
           >
             <Trash2 className="w-3.5 h-3.5 mr-1.5" />
@@ -893,7 +895,7 @@ export default function Records() {
           </Button>
           <button
             onClick={() => setSelectedIds(new Set())}
-            className="ml-1 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-white/10 transition-colors"
+            className="ml-1 p-1.5 rounded-full text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
             title="取消选择"
           >
             <X className="w-3.5 h-3.5" />
