@@ -158,8 +158,8 @@ export default function CreateGroupDialog({ open, onClose, selectedIds, onSucces
           <>
             <div className="py-4 space-y-4">
               <div className="flex flex-col items-center gap-3 py-4">
-                <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center">
-                  <Check className="w-7 h-7 text-emerald-400" />
+                <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                  <Check className="w-7 h-7 text-emerald-600" />
                 </div>
                 <div className="text-center">
                   <p className="font-semibold">分组创建成功</p>
@@ -179,7 +179,7 @@ export default function CreateGroupDialog({ open, onClose, selectedIds, onSucces
               <Button className="w-full" onClick={handleCopy}>
                 {copied ? (
                   <>
-                    <Check className="w-4 h-4 mr-2 text-emerald-400" />
+                    <Check className="w-4 h-4 mr-2 text-emerald-600" />
                     已复制
                   </>
                 ) : (

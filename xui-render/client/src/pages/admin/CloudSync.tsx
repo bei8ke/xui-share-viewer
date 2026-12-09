@@ -255,7 +255,7 @@ export default function CloudSync() {
       </div>
 
       {/* ── 同步设置 ── */}
-      <Card className="border-white/10 bg-white/5">
+      <Card className="border-zinc-200 bg-zinc-100">
         <CardHeader
           className="cursor-pointer select-none"
           onClick={() => setSettingsOpen((v) => !v)}
@@ -372,11 +372,11 @@ export default function CloudSync() {
 
             {testConn.data && (
               <div className="space-y-2 text-sm">
-                <div className={`flex items-start gap-2 p-3 rounded-lg ${testConn.data.flux.ok ? "bg-emerald-500/10" : "bg-red-500/10"}`}>
+                <div className={`flex items-start gap-2 p-3 rounded-lg ${testConn.data.flux.ok ? "bg-emerald-50" : "bg-red-50"}`}>
                   {testConn.data.flux.ok ? (
-                    <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <Check className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   ) : (
-                    <X className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                    <X className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
                   )}
                   <div>
                     <p className="font-medium">flux-panel：{testConn.data.flux.ok ? "登录成功" : `失败：${testConn.data.flux.error}`}</p>
@@ -386,11 +386,11 @@ export default function CloudSync() {
                     </p>
                   </div>
                 </div>
-                <div className={`flex items-start gap-2 p-3 rounded-lg ${testConn.data.xui.ok ? "bg-emerald-500/10" : testConn.data.xui.skipped ? "bg-white/5" : "bg-red-500/10"}`}>
+                <div className={`flex items-start gap-2 p-3 rounded-lg ${testConn.data.xui.ok ? "bg-emerald-50" : testConn.data.xui.skipped ? "bg-zinc-100" : "bg-red-50"}`}>
                   {testConn.data.xui.ok ? (
-                    <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <Check className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   ) : (
-                    <X className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                    <X className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
                   )}
                   <div>
                     <p className="font-medium">
@@ -411,7 +411,7 @@ export default function CloudSync() {
       </Card>
 
       {/* ── 转发列表 ── */}
-      <Card className="border-white/10 bg-white/5">
+      <Card className="border-zinc-200 bg-zinc-100">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <CloudUpload className="w-4 h-4" />
@@ -474,7 +474,7 @@ export default function CloudSync() {
           </div>
 
           {forwardsQuery.isError && (
-            <p className="text-sm text-red-400">
+            <p className="text-sm text-red-600">
               拉取失败：{forwardsQuery.error.message}（请先检查同步设置中的 flux-panel 账号密码）
             </p>
           )}
@@ -488,8 +488,8 @@ export default function CloudSync() {
             const allChecked = selectable.length > 0 && selectable.every((f) => selectedIds.has(f.id));
             const collapsed = collapsedTunnels.has(tunnelName);
             return (
-              <div key={tunnelName} className="rounded-xl border border-white/10 overflow-hidden">
-                <div className="flex items-center gap-3 px-4 py-3 bg-white/5 border-b border-white/10">
+              <div key={tunnelName} className="rounded-xl border border-zinc-200 overflow-hidden">
+                <div className="flex items-center gap-3 px-4 py-3 bg-zinc-100 border-b border-zinc-200">
                   <Checkbox
                     checked={allChecked}
                     onCheckedChange={() => toggleTunnel(tunnelName)}
@@ -511,11 +511,11 @@ export default function CloudSync() {
                   <ChevronDown className={`w-4 h-4 transition-transform ${collapsed ? "" : "rotate-180"}`} />
                 </div>
                 {!collapsed && (
-                  <div className="divide-y divide-white/5">
+                  <div className="divide-y divide-zinc-100">
                     {items.map((f) => (
                       <label
                         key={f.id}
-                        className={`flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-white/5 ${
+                        className={`flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-zinc-100 ${
                           f.mappingError ? "opacity-60" : ""
                         }`}
                       >
@@ -540,7 +540,7 @@ export default function CloudSync() {
                             面板 {f.panelIp || "-"}:{f.inboundPort || "-"} · 入站端口 {f.inPort}
                           </div>
                           {f.mappingError && (
-                            <div className="text-xs text-red-400 mt-1">{f.mappingError}</div>
+                            <div className="text-xs text-red-600 mt-1">{f.mappingError}</div>
                           )}
                         </div>
                       </label>
@@ -555,7 +555,7 @@ export default function CloudSync() {
 
       {/* ── 同步进度（后台任务） ── */}
       {activeJob && (
-        <Card className="border-white/10 bg-white/5">
+        <Card className="border-zinc-200 bg-zinc-100">
           <CardHeader>
             <CardTitle className="text-base">
               同步进度
@@ -568,7 +568,7 @@ export default function CloudSync() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+            <div className="h-2 rounded-full bg-zinc-200 overflow-hidden">
               <div
                 className="h-full bg-primary transition-all"
                 style={{
@@ -582,7 +582,7 @@ export default function CloudSync() {
             </p>
             {activeJob.status === "interrupted" && (
               <div className="flex items-center gap-2 flex-wrap">
-                <p className="text-sm text-amber-400 flex-1">{activeJob.error || "任务已中断"}</p>
+                <p className="text-sm text-amber-600 flex-1">{activeJob.error || "任务已中断"}</p>
                 <Button
                   size="sm"
                   disabled={resumeSync.isPending}
@@ -603,7 +603,7 @@ export default function CloudSync() {
                       statusBadge(r.status)
                     )}
                     {r.error && (
-                      <span className="text-xs text-red-400 truncate max-w-[50%]">{r.error}</span>
+                      <span className="text-xs text-red-600 truncate max-w-[50%]">{r.error}</span>
                     )}
                   </div>
                 ))}
@@ -615,7 +615,7 @@ export default function CloudSync() {
 
       {/* ── 最近的同步任务 ── */}
       {recentJobs.length > 0 && (
-        <Card className="border-white/10 bg-white/5">
+        <Card className="border-zinc-200 bg-zinc-100">
           <CardHeader>
             <CardTitle className="text-base">最近的同步任务</CardTitle>
           </CardHeader>
@@ -660,7 +660,7 @@ export default function CloudSync() {
 
       {/* ── 同步结果 ── */}
       {syncResult && (
-        <Card className="border-white/10 bg-white/5">
+        <Card className="border-zinc-200 bg-zinc-100">
           <CardHeader>
             <CardTitle className="text-base">
               同步结果
@@ -672,7 +672,7 @@ export default function CloudSync() {
           <CardContent>
             <div className="space-y-2">
               {syncResult.results.map((r) => (
-                <div key={r.forwardId} className="flex items-start gap-3 p-3 rounded-lg bg-white/5 text-sm">
+                <div key={r.forwardId} className="flex items-start gap-3 p-3 rounded-lg bg-zinc-100 text-sm">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium">{r.name || `转发 #${r.forwardId}`}</span>
@@ -682,8 +682,8 @@ export default function CloudSync() {
                       </span>
                       {statusBadge(r.status)}
                     </div>
-                    {r.error && <div className="text-xs text-red-400 mt-1">{r.error}</div>}
-                    {r.warning && <div className="text-xs text-amber-400 mt-1">{r.warning}</div>}
+                    {r.error && <div className="text-xs text-red-600 mt-1">{r.error}</div>}
+                    {r.warning && <div className="text-xs text-amber-600 mt-1">{r.warning}</div>}
                     {r.status === "success" && (
                       <div className="text-xs text-muted-foreground mt-1">
                         入站 ID {r.inboundId} · {r.protocol?.toUpperCase() || "-"}
@@ -702,16 +702,16 @@ export default function CloudSync() {
 
       {/* ── 分组步骤 ── */}
       {syncResult && syncedRecordIds.length > 0 && !groupingDone && (
-        <Card className="border-white/10 bg-white/5">
+        <Card className="border-zinc-200 bg-zinc-100">
           <CardHeader>
             <CardTitle className="text-base">分组（{syncedRecordIds.length} 条已同步记录）</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex rounded-lg border border-white/10 overflow-hidden w-fit">
+            <div className="flex rounded-lg border border-zinc-200 overflow-hidden w-fit">
               <button
                 onClick={() => setGroupingMode("auto")}
                 className={`px-4 py-2 text-sm transition-colors ${
-                  groupingMode === "auto" ? "bg-primary text-primary-foreground font-medium" : "hover:bg-white/5 text-muted-foreground"
+                  groupingMode === "auto" ? "bg-primary text-primary-foreground font-medium" : "hover:bg-zinc-100 text-muted-foreground"
                 }`}
               >
                 自动匹配
@@ -719,7 +719,7 @@ export default function CloudSync() {
               <button
                 onClick={() => setGroupingMode("manual")}
                 className={`px-4 py-2 text-sm transition-colors ${
-                  groupingMode === "manual" ? "bg-primary text-primary-foreground font-medium" : "hover:bg-white/5 text-muted-foreground"
+                  groupingMode === "manual" ? "bg-primary text-primary-foreground font-medium" : "hover:bg-zinc-100 text-muted-foreground"
                 }`}
               >
                 手动选择分组
@@ -784,7 +784,7 @@ export default function CloudSync() {
 
       {/* ── 分组完成：客户链接 ── */}
       {groupingDone && (
-        <Card className="border-white/10 bg-white/5">
+        <Card className="border-zinc-200 bg-zinc-100">
           <CardHeader>
             <CardTitle className="text-base">分组完成</CardTitle>
           </CardHeader>
@@ -792,7 +792,7 @@ export default function CloudSync() {
             {groupingDone.groups.map((g) => {
               const link = `${window.location.origin}/s/${g.groupToken}`;
               return (
-                <div key={g.groupId} className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 space-y-2">
+                <div key={g.groupId} className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm">{g.customerName}</span>
                     <span className="text-xs text-muted-foreground">{g.count} 条记录</span>
@@ -808,7 +808,7 @@ export default function CloudSync() {
               );
             })}
             {groupingDone.unmatchedRecordIds.length > 0 && (
-              <p className="text-sm text-amber-400">
+              <p className="text-sm text-amber-600">
                 {groupingDone.unmatchedRecordIds.length} 条记录未匹配到已有分组，已进入「未分配」，请在「所有记录」页手动分配。
               </p>
             )}

@@ -40,8 +40,8 @@ export default function GroupDetailSheet({ groupId, onClose }: Props) {
               <Badge
                 className={
                   data.group.status === "active"
-                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                    : "bg-red-500/20 text-red-400 border-red-500/30"
+                    ? "bg-emerald-50 text-emerald-600 border-emerald-200"
+                    : "bg-red-50 text-red-600 border-red-200"
                 }
               >
                 {data.group.status === "active" ? "活跃" : "已禁用"}
@@ -120,7 +120,7 @@ export default function GroupDetailSheet({ groupId, onClose }: Props) {
                         {record.vmessLink && (
                           <button
                             onClick={() => copyText(record.vmessLink!, "VMess 链接已复制")}
-                            className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 transition-colors"
+                            className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
                           >
                             <Copy className="w-3 h-3" />
                             VMess

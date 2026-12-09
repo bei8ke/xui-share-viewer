@@ -196,10 +196,10 @@ export default function ManualQr() {
         </p>
       </div>
 
-      <Card className="border-white/10 bg-white/5">
+      <Card className="border-zinc-200 bg-zinc-100">
         <CardContent className="pt-6 space-y-4">
           {/* 协议切换 */}
-          <div className="flex rounded-lg border border-white/10 overflow-hidden w-fit">
+          <div className="flex rounded-lg border border-zinc-200 overflow-hidden w-fit">
             {protoTabs.map((t) => (
               <button
                 key={t.value}
@@ -210,7 +210,7 @@ export default function ManualQr() {
                 className={`px-4 py-2 text-sm transition-colors ${
                   proto === t.value
                     ? "bg-primary text-primary-foreground font-medium"
-                    : "hover:bg-white/5 text-muted-foreground"
+                    : "hover:bg-zinc-100 text-muted-foreground"
                 }`}
               >
                 {t.label}
@@ -390,7 +390,7 @@ export default function ManualQr() {
       </Card>
 
       {link && (
-        <Card className="border-white/10 bg-white/5">
+        <Card className="border-zinc-200 bg-zinc-100">
           <CardHeader>
             <CardTitle className="text-base">生成结果</CardTitle>
           </CardHeader>

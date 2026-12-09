@@ -169,18 +169,18 @@ export default function ShopLinks() {
       </div>
 
       {/* 使用说明 */}
-      <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm">
-        <p className="font-medium text-blue-300 mb-1">说明</p>
-        <p className="text-blue-200/70 text-xs leading-relaxed">
+      <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm">
+        <p className="font-medium text-blue-700 mb-1">说明</p>
+        <p className="text-blue-700/70 text-xs leading-relaxed">
           这里只配跳转按钮，不经手钱、不存订单。客户在自己的专属链接页看到按钮，点一下在新标签页打开你填的链接。
           停用的菜单不会显示；没有启用任何菜单时，客户页不显示该区域。
         </p>
       </div>
 
-      <div className="rounded-xl border border-white/10 overflow-hidden">
+      <div className="rounded-xl border border-zinc-200 overflow-hidden">
         <Table>
           <TableHeader>
-            <TableRow className="border-white/10 hover:bg-transparent">
+            <TableRow className="border-zinc-200 hover:bg-transparent">
               <TableHead>按钮</TableHead>
               <TableHead>跳转链接</TableHead>
               <TableHead>排序</TableHead>
@@ -206,7 +206,7 @@ export default function ShopLinks() {
               links.map((link) => {
                 const Icon = getShopLinkIcon(link.icon);
                 return (
-                  <TableRow key={link.id} className="border-white/10">
+                  <TableRow key={link.id} className="border-zinc-200">
                     <TableCell>
                       <span className="inline-flex items-center gap-2 font-medium">
                         <Icon className="w-4 h-4 text-muted-foreground" />
@@ -218,7 +218,7 @@ export default function ShopLinks() {
                         href={link.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-mono text-blue-400 hover:text-blue-300 truncate max-w-full"
+                        className="inline-flex items-center gap-1 text-xs font-mono text-blue-600 hover:text-blue-800 truncate max-w-full"
                       >
                         <span className="truncate">{link.url}</span>
                         <ExternalLink className="w-3 h-3 flex-shrink-0" />
@@ -227,11 +227,11 @@ export default function ShopLinks() {
                     <TableCell className="text-muted-foreground text-sm">{link.sortOrder}</TableCell>
                     <TableCell>
                       {link.enabled ? (
-                        <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30">
+                        <Badge className="bg-emerald-50 text-emerald-600 border-emerald-200">
                           启用
                         </Badge>
                       ) : (
-                        <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
+                        <Badge className="bg-red-50 text-red-600 border-red-200">
                           停用
                         </Badge>
                       )}

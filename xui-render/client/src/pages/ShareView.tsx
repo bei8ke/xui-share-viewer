@@ -599,7 +599,7 @@ function RecordListRow({ record, index, token }: { record: RecordData; index: nu
 // ─── 状态页：链接无效 ─────────────────────────────────────────────────────────
 function InvalidPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
+    <div className="dark min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
       <div className="text-center max-w-sm">
         <div className="w-20 h-20 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mx-auto mb-6">
           <AlertTriangle className="w-10 h-10 text-red-400" />
@@ -616,7 +616,7 @@ function InvalidPage() {
 // ─── 状态页：链接已失效 ───────────────────────────────────────────────────────
 function DisabledPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
+    <div className="dark min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
       <div className="text-center max-w-sm">
         <div className="w-20 h-20 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto mb-6">
           <Shield className="w-10 h-10 text-amber-400" />
@@ -633,7 +633,7 @@ function DisabledPage() {
 // ─── 加载骨架屏 ───────────────────────────────────────────────────────────────
 function LoadingSkeleton() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4">
+    <div className="dark min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4">
       <div className="max-w-2xl mx-auto pt-8">
         <div className="animate-pulse space-y-4">
           <div className="h-8 bg-white/10 rounded-xl w-48" />
@@ -675,7 +675,7 @@ export default function ShareView() {
   const { group, records } = data;
 
   return (
-    <div className="relative min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+    <div className="dark relative min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
       {/* 背景装饰（父级 relative，保证装饰层覆盖整个页面高度） */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -right-40 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl" />
