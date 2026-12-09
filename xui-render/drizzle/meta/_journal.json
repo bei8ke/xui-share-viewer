@@ -42,6 +42,13 @@
       "tag": "0005_sync_jobs",
       "version": "5",
       "when": 1797500000000
+    },
+    {
+      "breakpoints": true,
+      "idx": 6,
+      "tag": "0006_shop_links",
+      "version": "5",
+      "when": 1798000000000
     }
   ],
   "version": "7"

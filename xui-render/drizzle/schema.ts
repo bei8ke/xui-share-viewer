@@ -238,3 +238,31 @@ export const syncJobItems = mysqlTable(
 
 export type SyncJobItem = typeof syncJobItems.$inferSelect;
 export type InsertSyncJobItem = typeof syncJobItems.$inferInsert;
+
+/**
+ * 店铺菜单（方案 A 跳转菜单）
+ * 客户页显示的跳转按钮配置：后台配名称/链接/图标/排序/开关，点开跳到站外店铺。
+ * 本系统不经手钱、不存订单；无启用记录时客户页不显示该区域。
+ */
+export const shopLinks = mysqlTable(
+  "shop_links",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    /** 按钮名称，如“闲鱼店铺” */
+    name: varchar("name", { length: 64 }).notNull(),
+    /** 跳转链接，必须以 http:// 或 https:// 开头 */
+    url: text("url").notNull(),
+    /** 图标 key（前端映射到 lucide 图标），如 store / shopping-bag / message / link / external / gift */
+    icon: varchar("icon", { length: 32 }).default("store").notNull(),
+    /** 排序（越小越靠前） */
+    sortOrder: int("sortOrder").default(0).notNull(),
+    /** 是否启用；停用的不在客户页显示 */
+    enabled: boolean("enabled").default(true).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [index("idx_shop_links_sort").on(table.sortOrder)]
+);
+
+export type ShopLink = typeof shopLinks.$inferSelect;
+export type InsertShopLink = typeof shopLinks.$inferInsert;

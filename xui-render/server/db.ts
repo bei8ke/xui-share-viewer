@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, apiKeys, groupRecords, groups, records, settings, users } from "../drizzle/schema";
+import { InsertShopLink, InsertUser, apiKeys, groupRecords, groups, records, settings, shopLinks, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -529,4 +529,46 @@ export async function getStats() {
     activeGroups: activeGroupsResult[0]?.count ?? 0,
     unassignedRecords: unassignedResult[0]?.count ?? 0,
   };
+}
+
+// ─── 店铺菜单（方案 A 跳转菜单）──────────────────────────────────────────────
+
+/** 客户页公开读取：只返回已启用的链接，按排序升序（只含展示需要的字段） */
+export async function getEnabledShopLinks() {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({ id: shopLinks.id, name: shopLinks.name, url: shopLinks.url, icon: shopLinks.icon })
+    .from(shopLinks)
+    .where(eq(shopLinks.enabled, true))
+    .orderBy(asc(shopLinks.sortOrder), asc(shopLinks.id));
+  return rows;
+}
+
+/** 管理后台：全部链接（含停用），按排序升序 */
+export async function getAllShopLinks() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.select().from(shopLinks).orderBy(asc(shopLinks.sortOrder), asc(shopLinks.id));
+}
+
+export async function createShopLink(data: InsertShopLink) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.insert(shopLinks).values(data);
+}
+
+export async function updateShopLink(
+  id: number,
+  data: Partial<Pick<InsertShopLink, "name" | "url" | "icon" | "sortOrder" | "enabled">>
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(shopLinks).set(data).where(eq(shopLinks.id, id));
+}
+
+export async function deleteShopLink(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(shopLinks).where(eq(shopLinks.id, id));
 }

@@ -1,7 +1,7 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { getLoginUrl } from "@/const";
 import { Route, Switch, useLocation } from "wouter";
-import { BarChart3, Cloud, Database, FolderOpen, Key, Link2, LogOut, Menu, QrCode, X } from "lucide-react";
+import { BarChart3, Cloud, Database, FolderOpen, Key, Link2, LogOut, Menu, QrCode, Store, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import Login from "./Login";
@@ -12,6 +12,7 @@ import Links from "./Links";
 import ApiKeys from "./ApiKeys";
 import CloudSync from "./CloudSync";
 import ManualQr from "./ManualQr";
+import ShopLinks from "./ShopLinks";
 
 const navItems = [
   { path: "/admin", label: "数据总览", icon: BarChart3, exact: true },
@@ -19,6 +20,7 @@ const navItems = [
   { path: "/admin/records", label: "所有记录", icon: Database },
   { path: "/admin/groups", label: "分组管理", icon: FolderOpen },
   { path: "/admin/links", label: "链接管理", icon: Link2 },
+  { path: "/admin/shop-links", label: "店铺菜单", icon: Store },
   { path: "/admin/manual-qr", label: "手动生成二维码", icon: QrCode },
   { path: "/admin/apikeys", label: "API 密钥", icon: Key },
 ];
@@ -149,6 +151,7 @@ export default function AdminLayout() {
             <Route path="/admin/records" component={Records} />
             <Route path="/admin/groups" component={Groups} />
             <Route path="/admin/links" component={Links} />
+            <Route path="/admin/shop-links" component={ShopLinks} />
             <Route path="/admin/manual-qr" component={ManualQr} />
             <Route path="/admin/apikeys" component={ApiKeys} />
           </Switch>

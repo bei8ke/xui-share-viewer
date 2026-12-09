@@ -8,14 +8,18 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
   addRecordsToGroup,
   createGroup,
+  createShopLink,
   deleteApiKey,
   deleteGroup,
   deleteRecord,
   deleteRecordsBatch,
+  deleteShopLink,
   getAllApiKeys,
   getAllGroups,
   getAllRecords,
   getAllRecordsWithGroups,
+  getAllShopLinks,
+  getEnabledShopLinks,
   getGroupById,
   getGroupByToken,
   getGroupIdByRecordNode,
@@ -29,6 +33,7 @@ import {
   toggleApiKey,
   updateGroup,
   updateGroupStatus,
+  updateShopLink,
   createApiKey,
   insertRecord,
 } from "./db";
@@ -104,6 +109,11 @@ export const appRouter = router({
           records: safeRecords,
         };
       }),
+
+    // 客户页店铺菜单（公开，只读已启用的跳转链接）
+    getShopLinks: publicProcedure.query(async () => {
+      return getEnabledShopLinks();
+    }),
   }),
 
   // ─── Admin: 数据总览 ──────────────────────────────────────────────────────
@@ -425,6 +435,74 @@ export const appRouter = router({
       }),
 
     // ─── 手动录入节点 ──────────────────────────────────────────────────────
+    // ─── 店铺菜单（方案 A 跳转菜单）─────────────────────────────────────────
+    // 后台配置客户页显示的跳转按钮：名称 / 链接 / 图标 / 排序 / 开关。
+    // 只做跳转，不经手钱、不存订单。
+    listShopLinks: adminProcedure.query(async () => {
+      return getAllShopLinks();
+    }),
+
+    createShopLink: adminProcedure
+      .input(
+        z.object({
+          name: z.string().min(1).max(64),
+          url: z
+            .string()
+            .min(1)
+            .max(2048)
+            .refine((v) => v.startsWith("http://") || v.startsWith("https://"), {
+              message: "链接必须以 http:// 或 https:// 开头",
+            }),
+          icon: z.enum(["store", "shopping-bag", "message", "link", "external", "gift"]).default("store"),
+          sortOrder: z.number().int().min(0).max(9999).default(0),
+          enabled: z.boolean().default(true),
+        })
+      )
+      .mutation(async ({ input }) => {
+        await createShopLink({
+          name: input.name.trim(),
+          url: input.url.trim(),
+          icon: input.icon,
+          sortOrder: input.sortOrder,
+          enabled: input.enabled,
+        });
+        return { success: true };
+      }),
+
+    updateShopLink: adminProcedure
+      .input(
+        z.object({
+          linkId: z.number(),
+          name: z.string().min(1).max(64).optional(),
+          url: z
+            .string()
+            .min(1)
+            .max(2048)
+            .refine((v) => v.startsWith("http://") || v.startsWith("https://"), {
+              message: "链接必须以 http:// 或 https:// 开头",
+            })
+            .optional(),
+          icon: z.enum(["store", "shopping-bag", "message", "link", "external", "gift"]).optional(),
+          sortOrder: z.number().int().min(0).max(9999).optional(),
+          enabled: z.boolean().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const { linkId, ...fields } = input;
+        const data: Record<string, unknown> = { ...fields };
+        if (typeof data.name === "string") data.name = (data.name as string).trim();
+        if (typeof data.url === "string") data.url = (data.url as string).trim();
+        await updateShopLink(linkId, data as Parameters<typeof updateShopLink>[1]);
+        return { success: true };
+      }),
+
+    deleteShopLink: adminProcedure
+      .input(z.object({ linkId: z.number() }))
+      .mutation(async ({ input }) => {
+        await deleteShopLink(input.linkId);
+        return { success: true };
+      }),
+
     addManualRecord: adminProcedure
       .input(
         z.object({

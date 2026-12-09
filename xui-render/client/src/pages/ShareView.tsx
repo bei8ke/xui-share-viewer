@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
+import { getShopLinkIcon } from "@/lib/shopLinks";
 
 type ViewMode = "card" | "list";
 
@@ -660,6 +661,11 @@ export default function ShareView() {
     { enabled: !!token, retry: false }
   );
 
+  // 店铺菜单（公开跳转链接；无启用菜单时返回空数组，不显示该区域）
+  const { data: shopLinks = [] } = trpc.share.getShopLinks.useQuery(undefined, {
+    retry: false,
+  });
+
   if (!token) return <InvalidPage />;
   if (isLoading) return <LoadingSkeleton />;
   if (error || !data) return <InvalidPage />;
@@ -710,6 +716,28 @@ export default function ShareView() {
               <div className="text-xs text-white/40 mt-0.5">创建日期</div>
             </div>
           </div>
+
+          {/* 店铺菜单：后台配置的跳转按钮（无启用菜单时不显示） */}
+          {shopLinks.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap mt-4">
+              {shopLinks.map((link) => {
+                const Icon = getShopLinkIcon(link.icon);
+                return (
+                  <a
+                    key={link.id}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-all duration-150
+                      bg-white/10 hover:bg-white/20 text-white/80 hover:text-white border border-white/20 hover:border-white/40 active:scale-95"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {link.name}
+                  </a>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* 视图模式切换 */}
