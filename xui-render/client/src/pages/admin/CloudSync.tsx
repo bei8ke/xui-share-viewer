@@ -163,6 +163,23 @@ export default function CloudSync() {
   const recentJobsQuery = trpc.admin.listSyncJobs.useQuery({ limit: 5 });
   const recentJobs = recentJobsQuery.data ?? [];
 
+  // ─── 冲突处理 ──────────────────────────────────────────────────────────
+  // 同步撞键的条目先不写库，等用户在这里选覆盖/跳过。
+  // 勾选框“本次同步全部记录”定范围（本次同步的全部冲突），覆盖/跳过定动作；
+  // 不勾时批量按钮禁用，只能逐条处理。
+  const [applyAllConflicts, setApplyAllConflicts] = useState(false);
+  const resolveConflicts = trpc.admin.resolveSyncConflicts.useMutation({
+    onSuccess: (data) => {
+      toast.success(`冲突已处理 ${data.resolved} 条：覆盖 ${data.overwritten} 条，跳过 ${data.skipped} 条`);
+      setApplyAllConflicts(false);
+      utils.admin.getSyncJob.invalidate();
+      utils.admin.getStats.invalidate();
+      utils.admin.getRecords.invalidate();
+      utils.admin.listSyncJobs.invalidate();
+    },
+    onError: (err) => toast.error(`处理失败：${err.message}`),
+  });
+
   // 回到页面时自动接上正在跑的任务
   useEffect(() => {
     if (!activeJobId && recentJobs.length > 0) {
@@ -187,7 +204,11 @@ export default function CloudSync() {
       utils.admin.getRecords.invalidate();
       utils.admin.listSyncJobs.invalidate();
       if (activeJob.status === "done") {
-        toast.success(`同步完成：成功 ${activeJob.summary.success} / 失败 ${activeJob.summary.failed} / 跳过 ${activeJob.summary.skipped}`);
+        toast.success(
+          `同步完成：成功 ${activeJob.summary.success} / 失败 ${activeJob.summary.failed} / 跳过 ${activeJob.summary.skipped}${
+            activeJob.summary.conflict > 0 ? ` / 冲突 ${activeJob.summary.conflict}（待处理）` : ""
+          }`
+        );
       } else {
         toast.error(`同步失败：${activeJob.error || "任务异常终止"}`);
       }
@@ -212,6 +233,25 @@ export default function CloudSync() {
         .map((r) => r.recordId as number),
     [syncResult]
   );
+
+  // 当前任务里待处理的冲突条目
+  const conflictResults = useMemo(
+    () => (syncResult?.results ?? []).filter((r) => r.status === "conflict"),
+    [syncResult]
+  );
+
+  const resolveOneConflict = (itemId: number, action: "overwrite" | "skip") => {
+    if (!activeJob) return;
+    resolveConflicts.mutate({ jobId: activeJob.jobId, resolutions: [{ itemId, action }] });
+  };
+
+  const resolveAllConflicts = (action: "overwrite" | "skip") => {
+    if (!activeJob || conflictResults.length === 0) return;
+    resolveConflicts.mutate({
+      jobId: activeJob.jobId,
+      resolutions: conflictResults.map((r) => ({ itemId: r.itemId, action })),
+    });
+  };
 
   // ─── 分组步骤 ──────────────────────────────────────────────────────────
   const [groupingMode, setGroupingMode] = useState<GroupingMode>("auto");
@@ -242,6 +282,12 @@ export default function CloudSync() {
   const statusBadge = (status: string) => {
     if (status === "success") return <Badge>成功</Badge>;
     if (status === "failed") return <Badge variant="destructive">失败</Badge>;
+    if (status === "conflict")
+      return (
+        <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700">
+          冲突
+        </Badge>
+      );
     return <Badge variant="secondary">跳过</Badge>;
   };
 
@@ -578,6 +624,7 @@ export default function CloudSync() {
             </div>
             <p className="text-xs text-muted-foreground">
               成功 {activeJob.successCount} · 失败 {activeJob.failedCount} · 跳过 {activeJob.skippedCount}
+              {activeJob.conflictCount > 0 ? ` · 冲突 ${activeJob.conflictCount}` : ""}
               {activeJob.status === "running" ? " · 切换页面或关闭浏览器不会中断任务，回来继续看进度" : ""}
             </p>
             {activeJob.status === "interrupted" && (
@@ -627,6 +674,7 @@ export default function CloudSync() {
                 </span>
                 <span className="flex-1 min-w-0">
                   {j.doneCount} / {j.total} 条 · 成功 {j.successCount} · 失败 {j.failedCount} · 跳过 {j.skippedCount}
+                  {j.conflictCount > 0 ? ` · 冲突 ${j.conflictCount}` : ""}
                 </span>
                 {j.status === "running" && <Badge>进行中</Badge>}
                 {j.status === "done" && <Badge>已完成</Badge>}
@@ -658,6 +706,88 @@ export default function CloudSync() {
         </Card>
       )}
 
+      {/* ── 同步冲突处理 ── */}
+      {conflictResults.length > 0 && activeJob && (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardHeader>
+            <CardTitle className="text-base">
+              同步冲突（{conflictResults.length} 条）
+            </CardTitle>
+            <p className="text-sm text-muted-foreground">
+              以下转发占用的位置（x-ui 服务器 IP + 加速端口）已被另一条转发占用，请选择覆盖或跳过；未处理前旧记录保持不变。
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                <Checkbox
+                  checked={applyAllConflicts}
+                  onCheckedChange={(v) => setApplyAllConflicts(v === true)}
+                />
+                本次同步全部记录
+              </label>
+              <Button
+                size="sm"
+                disabled={!applyAllConflicts || resolveConflicts.isPending}
+                onClick={() => resolveAllConflicts("overwrite")}
+              >
+                覆盖全部
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!applyAllConflicts || resolveConflicts.isPending}
+                onClick={() => resolveAllConflicts("skip")}
+              >
+                跳过全部
+              </Button>
+            </div>
+            {conflictResults.map((r) => (
+              <div key={r.itemId} className="p-3 rounded-lg bg-white border border-amber-200 text-sm space-y-2">
+                <div className="font-medium">{r.name || `转发 #${r.forwardId}`}</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div className="p-2 rounded-md bg-zinc-100">
+                    <div className="text-muted-foreground">旧记录</div>
+                    <div className="font-medium mt-0.5">{r.conflictRecord?.remark || "（未知）"}</div>
+                    <div className="font-mono mt-0.5">
+                      {r.conflictRecord ? `${r.conflictRecord.panelId}:${r.conflictRecord.acceleratePort}` : "-"}
+                      {r.conflictRecord?.accelerateIp ? ` · 加速 IP ${r.conflictRecord.accelerateIp}` : ""}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-md bg-amber-100/60">
+                    <div className="text-muted-foreground">新转发</div>
+                    <div className="font-medium mt-0.5">{r.name || `转发 #${r.forwardId}`}</div>
+                    <div className="font-mono mt-0.5">
+                      {r.panelIp}:{r.acceleratePort}
+                      {r.accelerateIp ? ` · 加速 IP ${r.accelerateIp}` : ""}
+                      {r.accelerateIps && r.accelerateIps.length > 1 ? `（共 ${r.accelerateIps.length} 个 IP）` : ""}
+                    </div>
+                  </div>
+                </div>
+                {r.error && <div className="text-xs text-amber-700">{r.error}</div>}
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={resolveConflicts.isPending}
+                    onClick={() => resolveOneConflict(r.itemId, "overwrite")}
+                  >
+                    覆盖
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={resolveConflicts.isPending}
+                    onClick={() => resolveOneConflict(r.itemId, "skip")}
+                  >
+                    跳过
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {/* ── 同步结果 ── */}
       {syncResult && (
         <Card className="border-zinc-200 bg-zinc-100">
@@ -666,6 +796,7 @@ export default function CloudSync() {
               同步结果
               <span className="text-xs font-normal text-muted-foreground ml-2">
                 共 {syncResult.summary.total} 条 · 成功 {syncResult.summary.success} · 失败 {syncResult.summary.failed} · 跳过 {syncResult.summary.skipped}
+                {syncResult.summary.conflict > 0 ? ` · 冲突 ${syncResult.summary.conflict}` : ""}
               </span>
             </CardTitle>
           </CardHeader>

@@ -83,7 +83,8 @@ export type ForwardInventoryItem = FluxForward & {
   panelIp: string;
   inboundPort: number;
   accelerateIp: string;
-  /** 全部加速 IP（保序去重）；accelerateIp 恒为其中第一个，用于去重和向后兼容 */
+  /** 全部加速 IP（保序去重）；accelerateIp 恒为其中第一个（主链接用）。
+   *  记录身份键为 panelId + acceleratePort，加速 IP 不再用于去重。 */
   accelerateIps: string[];
   acceleratePort: number;
   mappingError?: string;
@@ -443,7 +444,7 @@ export type SyncItemResult = {
 export type SyncRunResult = {
   batchId: string;
   results: SyncItemResult[];
-  summary: { total: number; success: number; failed: number; skipped: number };
+  summary: { total: number; success: number; failed: number; skipped: number; conflict: number };
 };
 
 /** 单个 x-ui 面板的登录会话 + 入站列表缓存：同一面板只登录一次 */
@@ -572,6 +573,8 @@ export async function processSyncItem(
     upsert: {
       panelId: f.panelIp,
       inboundId,
+      /** 面板转发编号：守卫 upsert 靠它区分“同一条转发”与“不同转发撞键” */
+      panelForwardId: f.id,
       remark: f.name,
       accelerateIp: f.accelerateIp,
       acceleratePort: f.acceleratePort,

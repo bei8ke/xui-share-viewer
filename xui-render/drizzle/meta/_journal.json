@@ -49,6 +49,13 @@
       "tag": "0006_shop_links",
       "version": "5",
       "when": 1798000000000
+    },
+    {
+      "breakpoints": true,
+      "idx": 7,
+      "tag": "0007_panel_key_conflicts",
+      "version": "5",
+      "when": 1798500000000
     }
   ],
   "version": "7"

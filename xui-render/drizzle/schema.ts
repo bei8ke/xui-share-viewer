@@ -32,16 +32,19 @@ export type InsertUser = typeof users.$inferInsert;
 /**
  * x-ui 批量操作结果记录表
  * 由本地端工具通过 REST API 推送
- * 按 accelerateIp + acceleratePort 唯一约束去重
+ * 按 panelId + acceleratePort（x-ui 服务器 IP + 加速端口）唯一约束去重；
+ * 加速 IP 经常换，不再参与身份判定，只当内容更新
  */
 export const records = mysqlTable(
   "records",
   {
     id: int("id").autoincrement().primaryKey(),
-    /** 面板标识，如 IP:端口 */
+    /** x-ui 服务器 IP（纯 IP） */
     panelId: varchar("panelId", { length: 256 }).notNull(),
     /** 入站 ID */
     inboundId: int("inboundId").notNull(),
+    /** 面板转发编号（flux-panel forward id）：区分“同一条转发”与“不同转发撞键”；旧记录首次同步时静默接纳并写入 */
+    panelForwardId: int("panelForwardId"),
     /** 入站备注 */
     remark: varchar("remark", { length: 256 }).default(""),
     /** 加速 IP */
@@ -69,8 +72,8 @@ export const records = mysqlTable(
     index("idx_records_panelId").on(table.panelId),
     index("idx_records_batchId").on(table.batchId),
     index("idx_records_createdAt").on(table.createdAt),
-    /** 按加速节点（IP+端口）去重 */
-    unique("uq_records_node").on(table.accelerateIp, table.acceleratePort),
+    /** 按 x-ui 服务器 IP + 加速端口去重 */
+    unique("uq_records_node").on(table.panelId, table.acceleratePort),
   ]
 );
 
@@ -189,6 +192,8 @@ export const syncJobs = mysqlTable(
     successCount: int("successCount").default(0).notNull(),
     failedCount: int("failedCount").default(0).notNull(),
     skippedCount: int("skippedCount").default(0).notNull(),
+    /** 冲突条数（撞键待用户处理覆盖/跳过） */
+    conflictCount: int("conflictCount").default(0).notNull(),
     /** 正在处理的那条转发的名称（进度展示用） */
     currentName: varchar("currentName", { length: 256 }),
     /** 任务级错误（例如拉取转发列表失败） */
@@ -217,14 +222,16 @@ export const syncJobItems = mysqlTable(
     /** 全部加速 IP（JSON 数组），快照自转发映射 */
     accelerateIps: text("accelerateIps"),
     acceleratePort: int("acceleratePort").default(0).notNull(),
-    /** pending=待处理 success/failed/skipped=已完成 */
-    status: mysqlEnum("status", ["pending", "success", "failed", "skipped"]).default("pending").notNull(),
+    /** pending=待处理 success/failed/skipped=已完成 conflict=撞键待用户处理 */
+    status: mysqlEnum("status", ["pending", "success", "failed", "skipped", "conflict"]).default("pending").notNull(),
     inboundId: int("inboundId"),
     protocol: varchar("protocol", { length: 32 }),
     /** 生成的链接 JSON（[{ip, link}]） */
     vmessLinks: text("vmessLinks"),
     clashLink: text("clashLink"),
     recordId: int("recordId"),
+    /** 冲突对应的现存记录 id（status=conflict 时有值） */
+    conflictRecordId: int("conflictRecordId"),
     error: text("error"),
     warning: text("warning"),
     createdAt: timestamp("createdAt").defaultNow().notNull(),

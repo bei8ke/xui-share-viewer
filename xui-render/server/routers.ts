@@ -49,6 +49,7 @@ import {
 import {
   getSyncJob,
   listSyncJobs,
+  resolveSyncConflicts,
   resumeSyncJob,
   startSyncJob,
 } from "./syncJobs";
@@ -366,6 +367,26 @@ export const appRouter = router({
         return resumeSyncJob(input.jobId);
       }),
 
+    // 处理同步冲突：逐条覆盖或跳过（勾选“本次同步全部记录”时前端一次提交全部）
+    resolveSyncConflicts: adminProcedure
+      .input(
+        z.object({
+          jobId: z.string().min(1),
+          resolutions: z
+            .array(
+              z.object({
+                itemId: z.number(),
+                action: z.enum(["overwrite", "skip"]),
+              })
+            )
+            .min(1)
+            .max(500),
+        })
+      )
+      .mutation(async ({ input }) => {
+        return resolveSyncConflicts(input.jobId, input.resolutions);
+      }),
+
     // 同步后的分组步骤：自动匹配 或 手动选择分组
     applySyncGrouping: adminProcedure
       .input(
@@ -536,11 +557,12 @@ export const appRouter = router({
         else if (linkLower.startsWith("ss://")) protocol = "shadowsocks";
         else if (linkLower.startsWith("ssr://")) protocol = "shadowsocksr";
 
-        // 手动录入节点使用唯一占位 accelerateIp，避免触发唯一约束冲突
+        // 手动录入节点使用唯一占位 accelerateIp / panelId，避免触发唯一约束冲突
+        // （记录身份键为 panelId + acceleratePort；panelId 若固定写 "manual"、端口固定为 0，多条会撞键互相覆盖）
         const uniqueIp = `manual_${nanoid(12)}`;
 
         const result = await insertRecord({
-          panelId: "manual",
+          panelId: uniqueIp,
           inboundId: 0,
           remark: input.remark,
           accelerateIp: uniqueIp,

@@ -130,10 +130,12 @@ export async function getAllRecordsWithGroups(filter?: "assigned" | "unassigned"
 }
 
 /**
- * 插入单条记录，按 accelerateIp+acceleratePort 去重（upsert）
- * 重复时更新 vmessLink、clashLink、protocol、batchId
+ * 同步 / 导入写库的字段（insert / update 共用）。
+ * 身份键为 panelId + acceleratePort（x-ui 服务器 IP + 加速端口）；
+ * accelerateIp 不再是键的一部分，更新时一并写（加速 IP 变了要原地更新）。
+ * panelForwardId 只有提供时才写：导入路径不提供，不能把已有值覆盖成空。
  */
-export async function insertRecord(data: {
+export type RecordUpsertData = {
   panelId: string;
   inboundId: number;
   remark?: string;
@@ -147,47 +149,47 @@ export async function insertRecord(data: {
   batchId?: string;
   status?: "success" | "failed" | "skipped";
   note?: string;
-}) {
+  /** 面板转发编号（flux-panel forward id） */
+  panelForwardId?: number;
+};
+
+/** insert / update 共用的 SET 字段 */
+function recordUpdateSet(data: RecordUpsertData) {
+  return {
+    panelId: data.panelId,
+    inboundId: data.inboundId,
+    remark: data.remark ?? "",
+    accelerateIp: data.accelerateIp,
+    acceleratePort: data.acceleratePort,
+    vmessLink: data.vmessLink ?? null,
+    ...(data.vmessLinks !== undefined ? { vmessLinks: data.vmessLinks } : {}),
+    clashLink: data.clashLink ?? null,
+    protocol: data.protocol ?? "vmess",
+    batchId: data.batchId ?? null,
+    status: data.status ?? "success",
+    note: data.note ?? null,
+    ...(data.panelForwardId !== undefined ? { panelForwardId: data.panelForwardId } : {}),
+  };
+}
+
+/**
+ * 插入单条记录，按 panelId+acceleratePort 去重（upsert）
+ * 重复时更新 vmessLink、clashLink、protocol、batchId
+ */
+export async function insertRecord(data: RecordUpsertData) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   const result = await db.insert(records).values(data).onDuplicateKeyUpdate({
-    set: {
-      panelId: data.panelId,
-      inboundId: data.inboundId,
-      remark: data.remark ?? "",
-      vmessLink: data.vmessLink ?? null,
-      ...(data.vmessLinks !== undefined ? { vmessLinks: data.vmessLinks } : {}),
-      clashLink: data.clashLink ?? null,
-      protocol: data.protocol ?? "vmess",
-      batchId: data.batchId ?? null,
-      status: data.status ?? "success",
-      note: data.note ?? null,
-    },
+    set: recordUpdateSet(data),
   });
   return result;
 }
 
 /**
- * 批量插入记录，按 accelerateIp+acceleratePort 去重（upsert）
+ * 批量插入记录，按 panelId+acceleratePort 去重（upsert）
  * 返回实际插入/更新的记录数
  */
-export async function insertRecordsBatch(
-  dataList: Array<{
-    panelId: string;
-    inboundId: number;
-    remark?: string;
-    accelerateIp: string;
-    acceleratePort: number;
-    vmessLink?: string;
-    /** 全部加速 IP 的链接 JSON（[{ip, link}]）；有值才写，无值不覆盖 */
-    vmessLinks?: string;
-    clashLink?: string;
-    protocol?: string;
-    batchId?: string;
-    status?: "success" | "failed" | "skipped";
-    note?: string;
-  }>
-) {
+export async function insertRecordsBatch(dataList: RecordUpsertData[]) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   if (dataList.length === 0) return [];
@@ -196,34 +198,95 @@ export async function insertRecordsBatch(
   const insertedIds: number[] = [];
   for (const data of dataList) {
     const result = await db.insert(records).values(data).onDuplicateKeyUpdate({
-      set: {
-        panelId: data.panelId,
-        inboundId: data.inboundId,
-        remark: data.remark ?? "",
-        vmessLink: data.vmessLink ?? null,
-        ...(data.vmessLinks !== undefined ? { vmessLinks: data.vmessLinks } : {}),
-        clashLink: data.clashLink ?? null,
-        protocol: data.protocol ?? "vmess",
-        batchId: data.batchId ?? null,
-        status: data.status ?? "success",
-        note: data.note ?? null,
-      },
+      set: recordUpdateSet(data),
     });
     // insertId 为 0 表示是更新（重复），> 0 表示新插入
     const insertId = (result as unknown as { insertId: number }[])[0]?.insertId ?? 0;
     if (insertId > 0) {
       insertedIds.push(insertId);
     } else {
-      // 重复时查找现有记录 ID
+      // 重复时按新身份键查找现有记录 ID
       const existing = await db
         .select({ id: records.id })
         .from(records)
-        .where(and(eq(records.accelerateIp, data.accelerateIp), eq(records.acceleratePort, data.acceleratePort)))
+        .where(and(eq(records.panelId, data.panelId), eq(records.acceleratePort, data.acceleratePort)))
         .limit(1);
       if (existing.length > 0) insertedIds.push(existing[0].id);
     }
   }
   return insertedIds;
+}
+
+export type GuardedUpsertResult =
+  | { outcome: "inserted"; recordId: number }
+  | { outcome: "updated"; recordId: number }
+  | {
+      outcome: "conflict";
+      /** 撞键的现存记录（供前端显示“旧记录”） */
+      record: { id: number; remark: string; panelId: string; accelerateIp: string; acceleratePort: number };
+    };
+
+/**
+ * 带守卫的同步 upsert：身份键为 panelId + acceleratePort（x-ui 服务器 IP + 加速端口）。
+ * - 没有现存记录 → 插入（旧记录已被用户删了也是这条路，不提示）；
+ * - 现存记录 panelForwardId 为空（旧记录/导入记录）或与传入编号相同 → 更新（首次同步静默接纳并写入编号）；
+ * - 编号不同 → 冲突，不写库。
+ */
+export async function upsertRecordGuarded(
+  data: RecordUpsertData & { panelForwardId: number }
+): Promise<GuardedUpsertResult> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const existing = await db
+    .select()
+    .from(records)
+    .where(and(eq(records.panelId, data.panelId), eq(records.acceleratePort, data.acceleratePort)))
+    .limit(1);
+  if (existing.length > 0) {
+    const row = existing[0];
+    if (row.panelForwardId === null || row.panelForwardId === data.panelForwardId) {
+      await db.update(records).set(recordUpdateSet(data)).where(eq(records.id, row.id));
+      return { outcome: "updated", recordId: row.id };
+    }
+    return {
+      outcome: "conflict",
+      record: {
+        id: row.id,
+        remark: row.remark ?? "",
+        panelId: row.panelId,
+        accelerateIp: row.accelerateIp,
+        acceleratePort: row.acceleratePort,
+      },
+    };
+  }
+
+  try {
+    const result = await db.insert(records).values(data);
+    const insertId = (result as unknown as { insertId: number }[])[0]?.insertId ?? 0;
+    if (insertId > 0) return { outcome: "inserted", recordId: insertId };
+    // 兜底：按新身份键反查
+    const again = await db
+      .select({ id: records.id })
+      .from(records)
+      .where(and(eq(records.panelId, data.panelId), eq(records.acceleratePort, data.acceleratePort)))
+      .limit(1);
+    if (again.length > 0) return { outcome: "inserted", recordId: again[0].id };
+    throw new Error("插入记录后无法取回记录 ID");
+  } catch (e) {
+    // 并发写入撞键：重新按守卫逻辑走一遍（这次一定能查到现存记录，不会再递归）
+    if ((e as { code?: string })?.code === "ER_DUP_ENTRY") {
+      return upsertRecordGuarded(data);
+    }
+    throw e;
+  }
+}
+
+/** 按 id 直接覆盖一条记录（冲突处理“覆盖”用：调用方已确认，不再做守卫判断） */
+export async function overwriteRecordById(id: number, data: RecordUpsertData & { panelForwardId: number }) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.update(records).set(recordUpdateSet(data)).where(eq(records.id, id));
 }
 
 export async function getRecordById(id: number) {
