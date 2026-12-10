@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "wouter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,7 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Copy, Download, FolderPlus, FolderSymlink, RefreshCw, QrCode, Zap, Trash2, ChevronDown, LayoutList, Layers, PlusCircle, Search, X, Database, Cloud, Inbox, Globe } from "lucide-react";
+import { Copy, Download, FolderPlus, FolderSymlink, RefreshCw, QrCode, Zap, Trash2, ChevronDown, LayoutList, Layers, PlusCircle, Search, X, Database, Inbox, Globe } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
@@ -257,17 +256,15 @@ const STATUS_META: Record<string, { label: string; dot: string }> = {
   skipped: { label: "跳过", dot: "bg-amber-400" },
 };
 
-// 空状态：无记录 / 搜索无结果两种文案，带去同步或手动录入的入口
+// 空状态：无记录 / 搜索无结果两种文案，带手动录入的入口
 function EmptyState({
   searching,
   onClearSearch,
   onManual,
-  onGoSync,
 }: {
   searching: boolean;
   onClearSearch: () => void;
   onManual: () => void;
-  onGoSync: () => void;
 }) {
   return (
     <div className="flex flex-col items-center justify-center py-20 px-6 text-center animate-in fade-in duration-300">
@@ -280,7 +277,7 @@ function EmptyState({
       <p className="mt-1.5 text-sm text-zinc-500 max-w-sm">
         {searching
           ? "试试换个关键词，或清除搜索查看全部记录。"
-          : "还没有同步或录入任何节点，先从云端同步一条试试。"}
+          : "还没有推送或录入任何节点，先用本地端工具推送一条，或手动录入。"}
       </p>
       <div className="mt-6 flex items-center gap-2">
         {searching ? (
@@ -288,16 +285,10 @@ function EmptyState({
             清除搜索
           </Button>
         ) : (
-          <>
-            <Button size="sm" className="bg-zinc-900 text-white hover:bg-zinc-800 rounded-full shadow-sm" onClick={onGoSync}>
-              <Cloud className="w-4 h-4 mr-1.5" />
-              去云端同步
-            </Button>
-            <Button variant="outline" size="sm" className="border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 rounded-full" onClick={onManual}>
-              <PlusCircle className="w-4 h-4 mr-1.5" />
-              手动录入节点
-            </Button>
-          </>
+          <Button variant="outline" size="sm" className="border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 rounded-full" onClick={onManual}>
+            <PlusCircle className="w-4 h-4 mr-1.5" />
+            手动录入节点
+          </Button>
         )}
       </div>
     </div>
@@ -455,7 +446,6 @@ function RecordRow({
 }
 
 export default function Records() {
-  const [, navigate] = useLocation();
   const [filter, setFilter] = useState<FilterType>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("flat");
   const [search, setSearch] = useState("");
@@ -753,7 +743,6 @@ export default function Records() {
                         searching={searching}
                         onClearSearch={() => setSearch("")}
                         onManual={() => setShowAddManual(true)}
-                        onGoSync={() => navigate("/admin/cloud-sync")}
                       />
                     </TableCell>
                   </TableRow>
@@ -795,7 +784,6 @@ export default function Records() {
                 searching={searching}
                 onClearSearch={() => setSearch("")}
                 onManual={() => setShowAddManual(true)}
-                onGoSync={() => navigate("/admin/cloud-sync")}
               />
             </div>
           ) : (() => {

@@ -226,14 +226,79 @@ export type GuardedUpsertResult =
       record: { id: number; remark: string; panelId: string; accelerateIp: string; acceleratePort: number };
     };
 
+/** 键检查的现存记录摘要（check-conflicts / 冲突结果共用） */
+export type ExistingRecordSummary = {
+  id: number;
+  remark: string;
+  panelId: string;
+  accelerateIp: string;
+  acceleratePort: number;
+};
+
+function toRecordSummary(row: {
+  id: number;
+  remark: string | null;
+  panelId: string;
+  accelerateIp: string;
+  acceleratePort: number;
+}): ExistingRecordSummary {
+  return {
+    id: row.id,
+    remark: row.remark ?? "",
+    panelId: row.panelId,
+    accelerateIp: row.accelerateIp,
+    acceleratePort: row.acceleratePort,
+  };
+}
+
+export type RecordKeyCheck =
+  | { status: "new" }
+  | { status: "update" | "conflict"; existing: ExistingRecordSummary };
+
+/**
+ * 只查键、不写库：按 panelId + acceleratePort 查记录。
+ * - 无记录 → 'new'；
+ * - 有记录且 panelForwardId 缺省、现存为空或相同 → 'update'；
+ * - 有记录且编号不同 → 'conflict'（附 existing 摘要）。
+ * 供 /api/import/check-conflicts 与本地工具推送前检查复用。
+ */
+export async function checkRecordKey(
+  panelId: string,
+  acceleratePort: number,
+  panelForwardId?: number
+): Promise<RecordKeyCheck> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const existing = await db
+    .select()
+    .from(records)
+    .where(and(eq(records.panelId, panelId), eq(records.acceleratePort, acceleratePort)))
+    .limit(1);
+  if (existing.length === 0) return { status: "new" };
+
+  const row = existing[0];
+  const summary = toRecordSummary(row);
+  if (
+    panelForwardId === undefined ||
+    row.panelForwardId === null ||
+    row.panelForwardId === panelForwardId
+  ) {
+    return { status: "update", existing: summary };
+  }
+  return { status: "conflict", existing: summary };
+}
+
 /**
  * 带守卫的同步 upsert：身份键为 panelId + acceleratePort（x-ui 服务器 IP + 加速端口）。
  * - 没有现存记录 → 插入（旧记录已被用户删了也是这条路，不提示）；
- * - 现存记录 panelForwardId 为空（旧记录/导入记录）或与传入编号相同 → 更新（首次同步静默接纳并写入编号）；
- * - 编号不同 → 冲突，不写库。
+ * - 现存记录 panelForwardId 为空（旧记录/导入记录）、传入编号缺省或与传入编号相同 → 更新（首次同步静默接纳并写入编号）；
+ * - 编号不同 → 冲突，不写库（除非 opts.force，由调用方确认后按 id 覆盖）；
+ * - opts.force 为 true 时撞键直接按 id 覆盖，不再做守卫判断。
  */
 export async function upsertRecordGuarded(
-  data: RecordUpsertData & { panelForwardId: number }
+  data: RecordUpsertData & { panelForwardId?: number },
+  opts?: { force?: boolean }
 ): Promise<GuardedUpsertResult> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -245,19 +310,21 @@ export async function upsertRecordGuarded(
     .limit(1);
   if (existing.length > 0) {
     const row = existing[0];
-    if (row.panelForwardId === null || row.panelForwardId === data.panelForwardId) {
+    if (opts?.force === true) {
+      await overwriteRecordById(row.id, data);
+      return { outcome: "updated", recordId: row.id };
+    }
+    if (
+      data.panelForwardId === undefined ||
+      row.panelForwardId === null ||
+      row.panelForwardId === data.panelForwardId
+    ) {
       await db.update(records).set(recordUpdateSet(data)).where(eq(records.id, row.id));
       return { outcome: "updated", recordId: row.id };
     }
     return {
       outcome: "conflict",
-      record: {
-        id: row.id,
-        remark: row.remark ?? "",
-        panelId: row.panelId,
-        accelerateIp: row.accelerateIp,
-        acceleratePort: row.acceleratePort,
-      },
+      record: toRecordSummary(row),
     };
   }
 
@@ -276,14 +343,14 @@ export async function upsertRecordGuarded(
   } catch (e) {
     // 并发写入撞键：重新按守卫逻辑走一遍（这次一定能查到现存记录，不会再递归）
     if ((e as { code?: string })?.code === "ER_DUP_ENTRY") {
-      return upsertRecordGuarded(data);
+      return upsertRecordGuarded(data, opts);
     }
     throw e;
   }
 }
 
 /** 按 id 直接覆盖一条记录（冲突处理“覆盖”用：调用方已确认，不再做守卫判断） */
-export async function overwriteRecordById(id: number, data: RecordUpsertData & { panelForwardId: number }) {
+export async function overwriteRecordById(id: number, data: RecordUpsertData & { panelForwardId?: number }) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.update(records).set(recordUpdateSet(data)).where(eq(records.id, id));
@@ -297,11 +364,11 @@ export async function getRecordById(id: number) {
 }
 
 /**
- * 通过 accelerateIp+acceleratePort 查找该节点已属于哪个分组
+ * 通过 panelId+acceleratePort（x-ui 服务器 IP + 加速端口）查找该节点已属于哪个分组
  * 返回第一个匹配的分组 ID，若不存在则返回 undefined
  */
 export async function getGroupIdByRecordNode(
-  accelerateIp: string,
+  panelId: string,
   acceleratePort: number
 ): Promise<number | undefined> {
   const db = await getDb();
@@ -311,7 +378,7 @@ export async function getGroupIdByRecordNode(
   const existing = await db
     .select({ id: records.id })
     .from(records)
-    .where(and(eq(records.accelerateIp, accelerateIp), eq(records.acceleratePort, acceleratePort)))
+    .where(and(eq(records.panelId, panelId), eq(records.acceleratePort, acceleratePort)))
     .limit(1);
 
   if (existing.length === 0) return undefined;
@@ -534,7 +601,7 @@ export async function toggleApiKey(id: number, isActive: boolean) {
 }
 
 // ─── Settings helpers ────────────────────────────────────────────────────────
-// 云端同步配置（键值存储）。密码只存放在数据库中，不进入代码、日志或 git。
+// 通用配置（键值存储）。密码只存放在数据库中，不进入代码、日志或 git。
 
 export async function getSetting(key: string): Promise<string | null> {
   const db = await getDb();

@@ -28,10 +28,8 @@ import {
   getRecordsByGroupId,
   getRecordsByGroupToken,
   getSetting,
-  getSettingsMap,
   getStats,
   setSetting,
-  setSettings,
   toggleApiKey,
   updateGroup,
   updateGroupStatus,
@@ -39,20 +37,6 @@ import {
   createApiKey,
   insertRecord,
 } from "./db";
-import {
-  DEFAULT_FLUX_BASE_URL,
-  SYNC_SETTINGS_KEYS,
-  fetchForwardInventory,
-  loadSyncSettings,
-  testConnections,
-} from "./cloudSync";
-import {
-  getSyncJob,
-  listSyncJobs,
-  resolveSyncConflicts,
-  resumeSyncJob,
-  startSyncJob,
-} from "./syncJobs";
 import { createHash } from "crypto";
 
 // ─── Admin guard middleware ───────────────────────────────────────────────────
@@ -292,102 +276,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    // ─── 云端同步（Route B：直读 flux-panel 转发列表） ───────────────────────
-    // 同步设置：只存放在数据库中，部署后初始值为空，由管理员在页面上填写
-    getSyncSettings: adminProcedure.query(async () => {
-      return getSettingsMap([...SYNC_SETTINGS_KEYS]);
-    }),
-
-    updateSyncSettings: adminProcedure
-      .input(
-        z.object({
-          flux_base_url: z.string().max(256).optional(),
-          flux_username: z.string().max(128).optional(),
-          flux_password: z.string().max(256).optional(),
-          xui_username: z.string().max(128).optional(),
-          xui_password: z.string().max(256).optional(),
-          xui_panel_port: z.string().max(10).optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const values: Record<string, string> = {};
-        if (input.flux_base_url !== undefined) values["flux_base_url"] = input.flux_base_url.trim() || DEFAULT_FLUX_BASE_URL;
-        if (input.flux_username !== undefined) values["flux_username"] = input.flux_username.trim();
-        if (input.flux_password !== undefined) values["flux_password"] = input.flux_password;
-        if (input.xui_username !== undefined) values["xui_username"] = input.xui_username.trim();
-        if (input.xui_password !== undefined) values["xui_password"] = input.xui_password;
-        if (input.xui_panel_port !== undefined) values["xui_panel_port"] = input.xui_panel_port.trim();
-        await setSettings(values);
-        return { success: true };
-      }),
-
-    // 测试连接：flux-panel 登录 + x-ui 面板登录（只读），用于验证 Render 能否直连面板
-    testSyncConnections: adminProcedure
-      .input(z.object({ panelIp: z.string().max(64).optional() }))
-      .mutation(async ({ input }) => {
-        const settings = await loadSyncSettings();
-        return testConnections(settings, input.panelIp);
-      }),
-
-    // 拉取 flux-panel 转发清单（含解析后的映射）
-    listCloudForwards: adminProcedure.query(async () => {
-      const settings = await loadSyncSettings();
-      return fetchForwardInventory(settings);
-    }),
-
-    // 开始一次云端同步（后台任务）：只创建任务并立即返回 jobId，
-    // 服务端逐条执行、进度写库；前端轮询 getSyncJob 查进度。
-    // 切换页面/关闭浏览器不会中断任务；实例休眠导致中断时可 resumeSyncJob 继续。
-    startCloudSync: adminProcedure
-      .input(z.object({ forwardIds: z.array(z.number()).min(1).max(500) }))
-      .mutation(async ({ input }) => {
-        return startSyncJob(input.forwardIds);
-      }),
-
-    // 查单个同步任务的进度与逐条结果
-    getSyncJob: adminProcedure
-      .input(z.object({ jobId: z.string().min(1) }))
-      .query(async ({ input }) => {
-        const job = await getSyncJob(input.jobId);
-        if (!job) throw new TRPCError({ code: "NOT_FOUND", message: "任务不存在" });
-        return job;
-      }),
-
-    // 最近的同步任务（进行中/历史）
-    listSyncJobs: adminProcedure
-      .input(z.object({ limit: z.number().min(1).max(20).optional() }).optional())
-      .query(async ({ input }) => {
-        return listSyncJobs(input?.limit ?? 5);
-      }),
-
-    // 从断点继续一个已中断/失败的同步任务（只重跑未完成的条目）
-    resumeSyncJob: adminProcedure
-      .input(z.object({ jobId: z.string().min(1) }))
-      .mutation(async ({ input }) => {
-        return resumeSyncJob(input.jobId);
-      }),
-
-    // 处理同步冲突：逐条覆盖或跳过（勾选“本次同步全部记录”时前端一次提交全部）
-    resolveSyncConflicts: adminProcedure
-      .input(
-        z.object({
-          jobId: z.string().min(1),
-          resolutions: z
-            .array(
-              z.object({
-                itemId: z.number(),
-                action: z.enum(["overwrite", "skip"]),
-              })
-            )
-            .min(1)
-            .max(500),
-        })
-      )
-      .mutation(async ({ input }) => {
-        return resolveSyncConflicts(input.jobId, input.resolutions);
-      }),
-
-    // 同步后的分组步骤：自动匹配 或 手动选择分组
+    // 记录分组步骤：自动匹配 或 手动选择分组
     applySyncGrouping: adminProcedure
       .input(
         z.object({
@@ -410,11 +299,11 @@ export const appRouter = router({
         };
 
         if (input.mode === "auto") {
-          // 按 accelerateIp+acceleratePort 自动匹配已有分组
+          // 按 panelId+acceleratePort（服务器 IP + 加速端口）自动匹配已有分组
           for (const recordId of input.recordIds) {
             const record = await getRecordById(recordId);
             if (!record) continue;
-            const groupId = await getGroupIdByRecordNode(record.accelerateIp, record.acceleratePort);
+            const groupId = await getGroupIdByRecordNode(record.panelId, record.acceleratePort);
             if (!groupId) {
               unmatched.push(recordId);
               continue;
@@ -434,7 +323,7 @@ export const appRouter = router({
             await createGroup({
               customerName: input.customerName,
               groupToken,
-              description: "云端同步创建",
+              description: "后台创建",
               createdBy: ctx.user.openId,
             });
             const created = await getGroupByToken(groupToken);

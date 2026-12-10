@@ -101,7 +101,7 @@ export default function Dashboard() {
           </div>
           <div className="flex items-start gap-3 p-3 rounded-lg bg-zinc-100">
             <span className="w-6 h-6 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
-            <p>在「<strong className="text-foreground">云端同步</strong>」页面拉取 flux-panel 转发列表，勾选后一键同步到云端；本地端工具仍可通过「API 密钥」作为备用推送方式。</p>
+            <p>在本地端工具里用「API 密钥」把批量操作结果推送到查看器，推送前工具会先检查冲突（端口撞键时当场问你是覆盖还是跳过）；记录出现后，在「所有记录」页面查看，端口或服务器变了请先删除旧记录再推送。</p>
           </div>
         </CardContent>
       </Card>

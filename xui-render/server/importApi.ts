@@ -3,17 +3,16 @@ import type { Express, Request, Response } from "express";
 import { nanoid } from "nanoid";
 import {
   addRecordsToGroup,
+  checkRecordKey,
   createGroup,
   getApiKeyByHash,
-  getDb,
   getGroupByToken,
   getGroupsWithRecordCount,
-  insertRecordsBatch,
   updateApiKeyUsage,
   getGroupIdByRecordNode,
+  upsertRecordGuarded,
 } from "./db";
-import { records, groups } from "../drizzle/schema";
-import { desc, eq } from "drizzle-orm";
+import type { ExistingRecordSummary, RecordUpsertData } from "./db";
 
 /**
  * 验证 API Key
@@ -41,6 +40,39 @@ function setCorsHeaders(res: Response) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 }
 
+/** 多 IP 链接归一化：接受 [{ip, link}] 数组或其 JSON 字符串，存入 records.vmessLinks */
+function normalizeVmessLinks(value: unknown): { json?: string; firstLink?: string } {
+  let list: unknown = value;
+  if (typeof value === "string" && value.trim()) {
+    try {
+      list = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  if (!Array.isArray(list)) return {};
+  const links = list
+    .filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
+    .map((e) => ({ ip: String(e.ip ?? ""), link: String(e.link ?? "") }))
+    .filter((e) => e.link);
+  if (links.length === 0) return {};
+  return { json: JSON.stringify(links), firstLink: links[0].link };
+}
+
+/** 单条导入记录的逐条结果（与输入顺序对齐） */
+type ImportResult = {
+  index: number;
+  panel_id: string;
+  accelerate_port: number;
+  outcome: "inserted" | "update" | "conflict" | "skipped" | "failed";
+  recordId?: number;
+  existing?: ExistingRecordSummary;
+  error?: string;
+};
+
+/** 本地工具导入的写库数据：RecordUpsertData + 强制覆盖开关（force_overwrite） */
+type ImportUpsertData = RecordUpsertData & { forceOverwrite?: boolean };
+
 /**
  * 注册 REST API 路由
  */
@@ -61,6 +93,73 @@ export function registerImportApi(app: Express) {
   app.options("/api/import/ping", (_req: Request, res: Response) => {
     setCorsHeaders(res);
     return res.sendStatus(204);
+  });
+  app.options("/api/import/check-conflicts", (_req: Request, res: Response) => {
+    setCorsHeaders(res);
+    return res.sendStatus(204);
+  });
+
+  /**
+   * POST /api/import/check-conflicts
+   * 推送前检查冲突（本地工具当场问用户，不在查看器后台问）。
+   * Body: { records: [{ panel_id, accelerate_port, panel_forward_id? }] }
+   * 返回: { success: true, results: [{ panel_id, accelerate_port, panel_forward_id,
+   *   status: 'new'|'update'|'conflict', existing?: { id, remark, accelerate_ip, accelerate_port, panel_id } }] }
+   * results 与输入顺序对齐。判定见 db.checkRecordKey。
+   */
+  app.post("/api/import/check-conflicts", async (req: Request, res: Response) => {
+    setCorsHeaders(res);
+    try {
+      // 鉴权在 try 内：DB 不可达时 verifyApiKey 抛错走 500，不让未捕获异常崩掉进程
+      const auth = await verifyApiKey(req);
+      if (!auth.valid) {
+        return res.status(401).json({ success: false, error: "Unauthorized: invalid or missing API key" });
+      }
+      const body = req.body;
+      if (!body.records || !Array.isArray(body.records)) {
+        return res.status(400).json({
+          success: false,
+          error: "Request body must contain a 'records' array",
+        });
+      }
+      const parsed = body.records.map((item: Record<string, unknown>) => ({
+        panelId: String(item.panel_id || ""),
+        acceleratePort: Number(item.accelerate_port || 0),
+        panelForwardId:
+          item.panel_forward_id != null && Number.isFinite(Number(item.panel_forward_id))
+            ? Number(item.panel_forward_id)
+            : undefined,
+      }));
+      for (const p of parsed) {
+        if (!p.panelId || !p.acceleratePort) {
+          return res.status(400).json({
+            success: false,
+            error: "Each record must have panel_id and accelerate_port",
+          });
+        }
+      }
+      const results: Array<{
+        panel_id: string;
+        accelerate_port: number;
+        panel_forward_id?: number;
+        status: "new" | "update" | "conflict";
+        existing?: ExistingRecordSummary;
+      }> = [];
+      for (const p of parsed) {
+        const check = await checkRecordKey(p.panelId, p.acceleratePort, p.panelForwardId);
+        results.push({
+          panel_id: p.panelId,
+          accelerate_port: p.acceleratePort,
+          ...(p.panelForwardId !== undefined ? { panel_forward_id: p.panelForwardId } : {}),
+          status: check.status,
+          ...(check.status !== "new" ? { existing: check.existing } : {}),
+        });
+      }
+      return res.json({ success: true, results });
+    } catch (err) {
+      console.error("[Import API] check-conflicts error:", err);
+      return res.status(500).json({ success: false, error: "Internal server error" });
+    }
   });
 
   /**
@@ -101,12 +200,16 @@ export function registerImportApi(app: Express) {
    *   records: Array<{
    *     panel_id, inbound_id, remark?,
    *     accelerate_ip, accelerate_port,
-   *     vmess_link?, clash_link?, protocol?, batch_id?, status?, note?
+   *     vmess_link?, vmess_links?, clash_link?, protocol?, batch_id?, status?, note?,
+   *     panel_forward_id?,   // 面板转发编号（用于冲突判定）
+   *     force_overwrite?,   // 冲突时是否强制覆盖（本地工具问过用户后才传 true）
    *   }>,
    *   group_token?: string,   // 已有分组的 token（优先使用）
    *   group_name?: string,    // 新建分组时的客户名称（group_token 不匹配时使用）
    *   origin?: string,        // 前端 origin，用于构建分享链接
    * }
+   * 响应保留原有字段，新增 results（逐条对齐）与 recordIds（与输入顺序对齐，
+   * 冲突/失败位置为 null）。
    */
   app.post("/api/import", async (req: Request, res: Response) => {
     setCorsHeaders(res);
@@ -127,21 +230,30 @@ export function registerImportApi(app: Express) {
       }
 
       const batchId = body.batch_id || nanoid(16);
-      const dataList = body.records.map((item: Record<string, unknown>) => ({
-        panelId: String(item.panel_id || ""),
-        inboundId: Number(item.inbound_id || 0),
-        remark: item.remark ? String(item.remark) : "",
-        accelerateIp: String(item.accelerate_ip || ""),
-        acceleratePort: Number(item.accelerate_port || 0),
-        vmessLink: item.vmess_link ? String(item.vmess_link) : undefined,
-        clashLink: item.clash_link ? String(item.clash_link) : undefined,
-        protocol: item.protocol ? String(item.protocol) : "vmess",
-        batchId: item.batch_id ? String(item.batch_id) : batchId,
-        status: (["success", "failed", "skipped"].includes(String(item.status))
-          ? item.status
-          : "success") as "success" | "failed" | "skipped",
-        note: item.note ? String(item.note) : undefined,
-      }));
+      const dataList: ImportUpsertData[] = body.records.map((item: Record<string, unknown>) => {
+        const { json: vmessLinks, firstLink } = normalizeVmessLinks(item.vmess_links);
+        return {
+          panelId: String(item.panel_id || ""),
+          inboundId: Number(item.inbound_id || 0),
+          remark: item.remark ? String(item.remark) : "",
+          accelerateIp: String(item.accelerate_ip || ""),
+          acceleratePort: Number(item.accelerate_port || 0),
+          vmessLink: item.vmess_link ? String(item.vmess_link) : firstLink,
+          ...(vmessLinks !== undefined ? { vmessLinks } : {}),
+          clashLink: item.clash_link ? String(item.clash_link) : undefined,
+          protocol: item.protocol ? String(item.protocol) : "vmess",
+          batchId: item.batch_id ? String(item.batch_id) : batchId,
+          status: (["success", "failed", "skipped"].includes(String(item.status))
+            ? item.status
+            : "success") as "success" | "failed" | "skipped",
+          note: item.note ? String(item.note) : undefined,
+          panelForwardId:
+            item.panel_forward_id != null && Number.isFinite(Number(item.panel_forward_id))
+              ? Number(item.panel_forward_id)
+              : undefined,
+          forceOverwrite: item.force_overwrite === true,
+        };
+      });
 
       // 验证必填字段
       for (const d of dataList) {
@@ -153,8 +265,35 @@ export function registerImportApi(app: Express) {
         }
       }
 
-      // 插入记录（去重 upsert），返回实际记录 ID 列表
-      const recordIds = await insertRecordsBatch(dataList);
+      // 逐条带守卫 upsert（身份键 panelId + acceleratePort，冲突不写库除非 force_overwrite）
+      const results: ImportResult[] = [];
+      const recordIds: (number | null)[] = [];
+      for (let i = 0; i < dataList.length; i++) {
+        const d = dataList[i];
+        const base = { index: i, panel_id: d.panelId, accelerate_port: d.acceleratePort };
+        try {
+          const r = await upsertRecordGuarded(d, { force: d.forceOverwrite === true });
+          if (r.outcome === "conflict") {
+            recordIds.push(null);
+            results.push({ ...base, outcome: "conflict", existing: r.record });
+          } else {
+            recordIds.push(r.recordId);
+            results.push({
+              ...base,
+              outcome: r.outcome === "inserted" ? "inserted" : "update",
+              recordId: r.recordId,
+            });
+          }
+        } catch (err) {
+          console.error("[Import API] Failed to upsert record:", err);
+          recordIds.push(null);
+          results.push({
+            ...base,
+            outcome: "failed",
+            error: err instanceof Error ? err.message : "Upsert failed",
+          });
+        }
+      }
 
       if (auth.keyId) await updateApiKeyUsage(auth.keyId);
 
@@ -165,14 +304,14 @@ export function registerImportApi(app: Express) {
       let isNewGroup = false;
 
       // ─── 自动匹配模式（auto_match: true） ──────────────────────────────────────
-      // 每条记录独立根据 accelerateIp+acceleratePort 匹配已有分组
+      // 每条记录独立根据 panelId+acceleratePort 匹配已有分组
       // 匹配到则更新对应分组，未匹配则不关联任何分组（即进入“无分组”状态）
       if (body.auto_match === true) {
         for (let i = 0; i < dataList.length; i++) {
           const d = dataList[i];
           const rid = recordIds[i];
           if (!rid) continue;
-          const matchedGroupId = await getGroupIdByRecordNode(d.accelerateIp, d.acceleratePort);
+          const matchedGroupId = await getGroupIdByRecordNode(d.panelId, d.acceleratePort);
           if (matchedGroupId) {
             await addRecordsToGroup(matchedGroupId, [rid]);
           }
@@ -183,6 +322,8 @@ export function registerImportApi(app: Express) {
           inserted: dataList.length,
           batch_id: batchId,
           auto_match: true,
+          recordIds,
+          results,
         });
       }
 
@@ -221,9 +362,10 @@ export function registerImportApi(app: Express) {
         }
       }
 
-      // 关联记录到分组
-      if (groupId && recordIds.length > 0) {
-        await addRecordsToGroup(groupId, recordIds);
+      // 关联记录到分组（冲突/失败的记录 id 为 null，不关联）
+      const validRecordIds = recordIds.filter((id): id is number => id !== null);
+      if (groupId && validRecordIds.length > 0) {
+        await addRecordsToGroup(groupId, validRecordIds);
         const origin = body.origin || `${req.protocol}://${req.get("host")}`;
         shareUrl = `${origin}/s/${groupToken}`;
       }
@@ -232,7 +374,10 @@ export function registerImportApi(app: Express) {
         success: true,
         inserted: dataList.length,
         batch_id: batchId,
+        recordIds,
+        results,
         group_token: groupToken,
+        groupId,
         is_new_group: isNewGroup,
         ...(shareUrl ? { share_url: shareUrl } : {}),
       });
