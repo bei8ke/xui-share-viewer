@@ -661,7 +661,7 @@ export default function ShareView() {
     { enabled: !!token, retry: false }
   );
 
-  // 店铺菜单（公开跳转链接；无启用菜单时返回空数组，不显示该区域）
+  // 前端菜单（公开跳转链接；无启用菜单时返回空数组，不显示该区域）
   const { data: shopLinks = [] } = trpc.share.getShopLinks.useQuery(undefined, {
     retry: false,
   });
@@ -717,7 +717,7 @@ export default function ShareView() {
             </div>
           </div>
 
-          {/* 店铺菜单：后台配置的跳转按钮（无启用菜单时不显示） */}
+          {/* 前端菜单：后台配置的跳转按钮（无启用菜单时不显示） */}
           {shopLinks.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap mt-4">
               {shopLinks.map((link) => {

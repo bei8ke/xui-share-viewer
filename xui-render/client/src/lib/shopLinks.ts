@@ -1,6 +1,6 @@
 import { ExternalLink, Gift, Link2, MessageCircle, ShoppingBag, Store, type LucideIcon } from "lucide-react";
 
-/** 店铺菜单图标 key（与服务端 shop_links.icon 对应） */
+/** 前端菜单图标 key（与服务端 shop_links.icon 对应） */
 export type ShopLinkIconKey = "store" | "shopping-bag" | "message" | "link" | "external" | "gift";
 
 export const SHOP_LINK_ICONS: Record<ShopLinkIconKey, LucideIcon> = {

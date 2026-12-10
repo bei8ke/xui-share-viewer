@@ -37,6 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ExternalLink, Pencil, Plus, RefreshCw, Store, Trash2 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { SHOP_LINK_ICON_OPTIONS, getShopLinkIcon, type ShopLinkIconKey } from "@/lib/shopLinks";
 
@@ -64,6 +65,17 @@ export default function ShopLinks() {
 
   const utils = trpc.useUtils();
   const { data: links = [], isLoading, refetch } = trpc.admin.listShopLinks.useQuery();
+
+  // 前端菜单总开关：是否在客户页显示菜单入口（默认显示）
+  const menuVisibleQuery = trpc.admin.getFrontendMenuVisible.useQuery();
+  const menuVisible = menuVisibleQuery.data?.visible ?? true;
+  const setMenuVisible = trpc.admin.setFrontendMenuVisible.useMutation({
+    onSuccess: () => {
+      utils.admin.getFrontendMenuVisible.invalidate();
+      toast.success("已更新");
+    },
+    onError: (err) => toast.error(`更新失败：${err.message}`),
+  });
 
   const invalidate = () => utils.admin.listShopLinks.invalidate();
 
@@ -151,7 +163,7 @@ export default function ShopLinks() {
     <div className="p-6 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-2xl font-bold">店铺菜单</h2>
+          <h2 className="text-2xl font-bold">前端菜单</h2>
           <p className="text-muted-foreground mt-1 text-sm">
             客户页显示的跳转按钮，点开跳到站外店铺（闲鱼店、微信、发卡平台等）
           </p>
@@ -168,12 +180,27 @@ export default function ShopLinks() {
         </div>
       </div>
 
+      {/* 是否在客户页显示（总开关） */}
+      <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-white border border-zinc-200">
+        <div>
+          <p className="font-medium text-sm">是否在客户页显示</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            关闭后客户页不显示菜单入口，菜单配置保留，随时可以再打开。
+          </p>
+        </div>
+        <Switch
+          checked={menuVisible}
+          onCheckedChange={(v) => setMenuVisible.mutate({ visible: v })}
+          disabled={menuVisibleQuery.isLoading || setMenuVisible.isPending}
+        />
+      </div>
+
       {/* 使用说明 */}
       <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm">
         <p className="font-medium text-blue-700 mb-1">说明</p>
         <p className="text-blue-700/70 text-xs leading-relaxed">
           这里只配跳转按钮，不经手钱、不存订单。客户在自己的专属链接页看到按钮，点一下在新标签页打开你填的链接。
-          停用的菜单不会显示；没有启用任何菜单时，客户页不显示该区域。
+          停用的菜单不会显示；总开关关闭、或没有启用任何菜单时，客户页不显示该区域。
         </p>
       </div>
 

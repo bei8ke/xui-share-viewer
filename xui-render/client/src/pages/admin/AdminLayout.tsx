@@ -20,7 +20,7 @@ const navItems = [
   { path: "/admin/records", label: "所有记录", icon: Database },
   { path: "/admin/groups", label: "分组管理", icon: FolderOpen },
   { path: "/admin/links", label: "链接管理", icon: Link2 },
-  { path: "/admin/shop-links", label: "店铺菜单", icon: Store },
+  { path: "/admin/shop-links", label: "前端菜单", icon: Store },
   { path: "/admin/manual-qr", label: "手动生成二维码", icon: QrCode },
   { path: "/admin/apikeys", label: "API 密钥", icon: Key },
 ];

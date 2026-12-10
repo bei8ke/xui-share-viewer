@@ -240,7 +240,7 @@ export type SyncJobItem = typeof syncJobItems.$inferSelect;
 export type InsertSyncJobItem = typeof syncJobItems.$inferInsert;
 
 /**
- * 店铺菜单（方案 A 跳转菜单）
+ * 前端菜单（方案 A 跳转菜单）
  * 客户页显示的跳转按钮配置：后台配名称/链接/图标/排序/开关，点开跳到站外店铺。
  * 本系统不经手钱、不存订单；无启用记录时客户页不显示该区域。
  */

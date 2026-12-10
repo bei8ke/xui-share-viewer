@@ -27,8 +27,10 @@ import {
   getRecordById,
   getRecordsByGroupId,
   getRecordsByGroupToken,
+  getSetting,
   getSettingsMap,
   getStats,
+  setSetting,
   setSettings,
   toggleApiKey,
   updateGroup,
@@ -110,7 +112,7 @@ export const appRouter = router({
         };
       }),
 
-    // 客户页店铺菜单（公开，只读已启用的跳转链接）
+    // 客户页前端菜单（公开，只读已启用的跳转链接）
     getShopLinks: publicProcedure.query(async () => {
       return getEnabledShopLinks();
     }),
@@ -435,12 +437,25 @@ export const appRouter = router({
       }),
 
     // ─── 手动录入节点 ──────────────────────────────────────────────────────
-    // ─── 店铺菜单（方案 A 跳转菜单）─────────────────────────────────────────
+    // ─── 前端菜单（方案 A 跳转菜单）─────────────────────────────────────────
     // 后台配置客户页显示的跳转按钮：名称 / 链接 / 图标 / 排序 / 开关。
     // 只做跳转，不经手钱、不存订单。
     listShopLinks: adminProcedure.query(async () => {
       return getAllShopLinks();
     }),
+
+    // 前端菜单总开关：是否在客户页显示菜单入口（默认显示；关闭后客户页不显示，配置保留）
+    getFrontendMenuVisible: adminProcedure.query(async () => {
+      const value = await getSetting("frontend_menu_visible");
+      return { visible: value !== "0" && value !== "false" };
+    }),
+
+    setFrontendMenuVisible: adminProcedure
+      .input(z.object({ visible: z.boolean() }))
+      .mutation(async ({ input }) => {
+        await setSetting("frontend_menu_visible", input.visible ? "1" : "0");
+        return { success: true };
+      }),
 
     createShopLink: adminProcedure
       .input(

@@ -531,12 +531,15 @@ export async function getStats() {
   };
 }
 
-// ─── 店铺菜单（方案 A 跳转菜单）──────────────────────────────────────────────
+// ─── 前端菜单（方案 A 跳转菜单）──────────────────────────────────────────────
 
-/** 客户页公开读取：只返回已启用的链接，按排序升序（只含展示需要的字段） */
+/** 客户页公开读取：只返回已启用的链接，按排序升序（只含展示需要的字段）。
+ *  前端菜单总开关关闭时返回空数组，客户页不显示菜单入口。 */
 export async function getEnabledShopLinks() {
   const db = await getDb();
   if (!db) return [];
+  const visible = await getSetting("frontend_menu_visible");
+  if (visible === "0" || visible === "false") return [];
   const rows = await db
     .select({ id: shopLinks.id, name: shopLinks.name, url: shopLinks.url, icon: shopLinks.icon })
     .from(shopLinks)
