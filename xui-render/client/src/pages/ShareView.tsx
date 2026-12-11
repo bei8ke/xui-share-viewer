@@ -182,8 +182,10 @@ function getRecordLinks(record: RecordData): RecordLink[] {
 const linkLabel = (i: number) => (i === 0 ? "主码" : `备用${i}`);
 
 /**
- * 节点名模糊匹配国家国旗：按顺序查关键词（长词/多字优先，单字放最后，避免误判），
- * 中文无匹配时再按英文代码（单词边界）查一遍；都无匹配返回空字符串（不显示旗）。
+ * 节点名模糊匹配国家国旗。命名规则：国家[客户名称]随机编码（如 美国[钰博]12/2-A），
+ * 先认中括号前那段（国家），括号里是客户名不参与匹配；前缀无匹配时全名只认双字以上
+ * 国家词（如 SC[美国A]），再不行按英文代码（单词边界）查；都无匹配返回空（不显示旗）。
+ * 关键词按顺序查（长词/多字优先，单字放最后，避免误判）。
  * 注意：Windows 桌面浏览器上国旗表情可能显示为两位字母代码，手机上正常显示国旗。
  */
 const COUNTRY_FLAG_KEYWORDS: Array<[string, string]> = [
@@ -229,8 +231,14 @@ const COUNTRY_FLAG_EN: Array<[RegExp, string]> = [
   [/\bAU\b|\bAUSTRALIA\b/, "🇦🇺"], [/\bNZ\b/, "🇳🇿"],
 ];
 function countryFlag(name: string): string {
+  // 命名规则：国家[客户名称]随机编码——国家在中括号前面，括号里是客户名不能拿来认国家
+  const prefix = name.split(/[[\【]/)[0];
   for (const [kw, flag] of COUNTRY_FLAG_KEYWORDS) {
-    if (name.includes(kw)) return flag;
+    if (prefix.includes(kw)) return flag;
+  }
+  // 前缀无匹配时，全名只认双字以上国家词（如 SC[美国A]），避免客户名里的单字误判
+  for (const [kw, flag] of COUNTRY_FLAG_KEYWORDS) {
+    if (kw.length >= 2 && name.includes(kw)) return flag;
   }
   const upper = name.toUpperCase();
   for (const [re, flag] of COUNTRY_FLAG_EN) {
