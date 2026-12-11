@@ -362,7 +362,7 @@ function RemarkPopover({
 }
 
 // ─── 二维码区：主码默认展开，备用码用小按钮切换 ─────────────────────────────
-function QrSection({ links }: { links: RecordLink[] }) {
+function QrSection({ links, name }: { links: RecordLink[]; name: string }) {
   const [active, setActive] = useState(0);
   if (links.length === 0) return null;
   const current = links[Math.min(active, links.length - 1)];
@@ -389,7 +389,9 @@ function QrSection({ links }: { links: RecordLink[] }) {
           </div>
         )}
       </div>
-      <div className="flex justify-center pt-3">
+      {/* 节点名：二维码截图发给客户时能认出是哪个节点 */}
+      <p className="text-center text-base font-semibold text-zinc-800 break-words pt-3">{name}</p>
+      <div className="flex justify-center pt-2">
         <div className="p-3 bg-white rounded-2xl border border-zinc-200 inline-block shadow-sm">
           <QRCodeSVG value={current.link} size={176} />
         </div>
@@ -486,7 +488,7 @@ function RecordCard({ record, index, token }: { record: RecordData; index: numbe
         )}
 
         {/* 二维码（主码默认展开，备用码用小按钮切换） */}
-        <QrSection links={links} />
+        <QrSection links={links} name={nodeName} />
       </div>
     </div>
   );
@@ -580,7 +582,7 @@ function RecordListRow({ record, index, token }: { record: RecordData; index: nu
       {/* 展开的二维码（主码默认显示，备用码用小按钮切换） */}
       {qrOpen && links.length > 0 && (
         <div className="border-t border-zinc-100 px-4 py-4">
-          <QrSection links={links} />
+          <QrSection links={links} name={nodeName} />
         </div>
       )}
     </div>
