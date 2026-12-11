@@ -688,7 +688,7 @@ export default function ShareView() {
   const params = useParams<{ token: string }>();
   const token = params.token || "";
   // 默认列表模式
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [viewMode, setViewMode] = useState<ViewMode>("card");
   // 使用说明默认收起
   const [guideOpen, setGuideOpen] = useState(false);
 
