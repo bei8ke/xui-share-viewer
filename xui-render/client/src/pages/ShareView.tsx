@@ -181,6 +181,64 @@ function getRecordLinks(record: RecordData): RecordLink[] {
 /** 客户页面二维码标签：不显示真实 IP，只显示 主码 / 备用1 / 备用2… */
 const linkLabel = (i: number) => (i === 0 ? "主码" : `备用${i}`);
 
+/**
+ * 节点名模糊匹配国家国旗：按顺序查关键词（长词/多字优先，单字放最后，避免误判），
+ * 中文无匹配时再按英文代码（单词边界）查一遍；都无匹配返回空字符串（不显示旗）。
+ * 注意：Windows 桌面浏览器上国旗表情可能显示为两位字母代码，手机上正常显示国旗。
+ */
+const COUNTRY_FLAG_KEYWORDS: Array<[string, string]> = [
+  ["美国", "🇺🇸"], ["日本", "🇯🇵"], ["韩国", "🇰🇷"], ["首尔", "🇰🇷"],
+  ["香港", "🇭🇰"], ["台湾", "🇹🇼"], ["澳门", "🇲🇴"],
+  ["新加坡", "🇸🇬"], ["马来西亚", "🇲🇾"], ["印度尼西亚", "🇮🇩"],
+  ["印度", "🇮🇳"], ["印尼", "🇮🇩"], ["越南", "🇻🇳"],
+  ["泰国", "🇹🇭"], ["菲律宾", "🇵🇭"], ["柬埔寨", "🇰🇭"],
+  ["缅甸", "🇲🇲"], ["老挝", "🇱🇦"], ["蒙古", "🇲🇳"],
+  ["英国", "🇬🇧"], ["德国", "🇩🇪"], ["法国", "🇫🇷"],
+  ["俄罗斯", "🇷🇺"], ["乌克兰", "🇺🇦"], ["波兰", "🇵🇱"],
+  ["荷兰", "🇳🇱"], ["意大利", "🇮🇹"], ["西班牙", "🇪🇸"],
+  ["瑞士", "🇨🇭"], ["瑞典", "🇸🇪"], ["挪威", "🇳🇴"],
+  ["芬兰", "🇫🇮"], ["丹麦", "🇩🇰"], ["爱尔兰", "🇮🇪"],
+  ["奥地利", "🇦🇹"], ["比利时", "🇧🇪"], ["希腊", "🇬🇷"],
+  ["葡萄牙", "🇵🇹"], ["捷克", "🇨🇿"], ["匈牙利", "🇭🇺"],
+  ["罗马尼亚", "🇷🇴"], ["土耳其", "🇹🇷"], ["以色列", "🇮🇱"],
+  ["阿联酋", "🇦🇪"], ["迪拜", "🇦🇪"], ["沙特", "🇸🇦"],
+  ["伊朗", "🇮🇷"], ["伊拉克", "🇮🇶"], ["巴基斯坦", "🇵🇰"],
+  ["孟加拉", "🇧🇩"], ["斯里兰卡", "🇱🇰"], ["尼泊尔", "🇳🇵"],
+  ["哈萨克斯坦", "🇰🇿"], ["南非", "🇿🇦"], ["埃及", "🇪🇬"],
+  ["加拿大", "🇨🇦"], ["墨西哥", "🇲🇽"], ["巴西", "🇧🇷"],
+  ["阿根廷", "🇦🇷"], ["智利", "🇨🇱"], ["哥伦比亚", "🇨🇴"],
+  ["秘鲁", "🇵🇪"], ["澳大利亚", "🇦🇺"], ["澳洲", "🇦🇺"],
+  ["新西兰", "🇳🇿"], ["马来", "🇲🇾"],
+  ["美", "🇺🇸"], ["日", "🇯🇵"], ["韩", "🇰🇷"],
+  ["港", "🇭🇰"], ["台", "🇹🇼"], ["新", "🇸🇬"],
+  ["越", "🇻🇳"], ["泰", "🇹🇭"], ["菲", "🇵🇭"],
+  ["英", "🇬🇧"], ["德", "🇩🇪"], ["法", "🇫🇷"],
+  ["俄", "🇷🇺"], ["印", "🇮🇳"], ["墨", "🇲🇽"],
+  ["加", "🇨🇦"], ["澳", "🇦🇺"], ["土", "🇹🇷"],
+];
+const COUNTRY_FLAG_EN: Array<[RegExp, string]> = [
+  [/\bUSA?\b/, "🇺🇸"], [/\bJP\b|\bJAPAN\b/, "🇯🇵"], [/\bKR\b|\bKOREA\b/, "🇰🇷"],
+  [/\bHK\b/, "🇭🇰"], [/\bTW\b/, "🇹🇼"], [/\bMO\b|\bMACAU\b/, "🇲🇴"],
+  [/\bSG\b|\bSINGAPORE\b/, "🇸🇬"], [/\bMY\b|\bMALAYSIA\b/, "🇲🇾"],
+  [/\bID\b|\bINDONESIA\b/, "🇮🇩"], [/\bIN\b|\bINDIA\b/, "🇮🇳"],
+  [/\bVN\b|\bVIETNAM\b/, "🇻🇳"], [/\bTH\b|\bTHAILAND\b/, "🇹🇭"],
+  [/\bPH\b|\bPHILIPPINES\b/, "🇵🇭"], [/\bUK\b|\bGB\b/, "🇬🇧"],
+  [/\bDE\b|\bGERMANY\b/, "🇩🇪"], [/\bFR\b|\bFRANCE\b/, "🇫🇷"],
+  [/\bRU\b|\bRUSSIA\b/, "🇷🇺"], [/\bCA\b|\bCANADA\b/, "🇨🇦"],
+  [/\bMX\b|\bMEXICO\b/, "🇲🇽"], [/\bBR\b|\bBRAZIL\b/, "🇧🇷"],
+  [/\bAU\b|\bAUSTRALIA\b/, "🇦🇺"], [/\bNZ\b/, "🇳🇿"],
+];
+function countryFlag(name: string): string {
+  for (const [kw, flag] of COUNTRY_FLAG_KEYWORDS) {
+    if (name.includes(kw)) return flag;
+  }
+  const upper = name.toUpperCase();
+  for (const [re, flag] of COUNTRY_FLAG_EN) {
+    if (re.test(upper)) return flag;
+  }
+  return "";
+}
+
 /** 协议徽标：柔和 pastel 配色 */
 function protocolBadgeClass(protocol?: string | null) {
   switch ((protocol || "vmess").toLowerCase()) {
@@ -389,8 +447,10 @@ function QrSection({ links, name }: { links: RecordLink[]; name: string }) {
           </div>
         )}
       </div>
-      {/* 节点名：二维码截图发给客户时能认出是哪个节点 */}
-      <p className="text-center text-base font-semibold text-zinc-800 break-words pt-3">{name}</p>
+      {/* 节点名：国旗 + 名称 + 主/备，二维码截图发给客户时能认出是哪个节点 */}
+      <p className="text-center text-base font-semibold text-zinc-800 break-words pt-3">
+        {countryFlag(name) ? `${countryFlag(name)} ` : ""}{name} · {linkLabel(Math.min(active, links.length - 1))}
+      </p>
       <div className="flex justify-center pt-2">
         <div className="p-3 bg-white rounded-2xl border border-zinc-200 inline-block shadow-sm">
           <QRCodeSVG value={current.link} size={176} />
