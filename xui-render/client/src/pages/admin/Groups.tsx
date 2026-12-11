@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,12 +57,8 @@ export default function Groups() {
 
   const copyLink = async (groupToken: string) => {
     const link = `${window.location.origin}/s/${groupToken}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success("链接已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(link)) toast.success("链接已复制");
+    else toast.error("复制失败");
   };
 
   const editTarget = groups.find((g) => g.id === editGroupId) ?? null;
@@ -85,11 +82,11 @@ export default function Groups() {
         </div>
       </div>
 
-      <div className="rounded-xl border border-white/10 overflow-hidden">
+      <div className="rounded-xl border border-zinc-200 overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
-              <TableRow className="border-white/10 hover:bg-transparent">
+              <TableRow className="border-zinc-200 hover:bg-transparent">
                 <TableHead>客户名称</TableHead>
                 <TableHead>记录数</TableHead>
                 <TableHead>状态</TableHead>
@@ -113,18 +110,18 @@ export default function Groups() {
                 </TableRow>
               ) : (
                 groups.map((group) => (
-                  <TableRow key={group.id} className="border-white/10">
+                  <TableRow key={group.id} className="border-zinc-200">
                     <TableCell className="font-medium">{group.customerName}</TableCell>
                     <TableCell>
                       <Badge variant="secondary">{group.recordCount} 条</Badge>
                     </TableCell>
                     <TableCell>
                       {group.status === "active" ? (
-                        <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/30">
+                        <Badge className="bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100">
                           活跃
                         </Badge>
                       ) : (
-                        <Badge variant="destructive" className="bg-red-500/20 text-red-400 border-red-500/30">
+                        <Badge variant="destructive" className="bg-red-50 text-red-600 border-red-200">
                           已禁用
                         </Badge>
                       )}
@@ -177,9 +174,9 @@ export default function Groups() {
                           }
                         >
                           {group.status === "active" ? (
-                            <PowerOff className="w-4 h-4 text-amber-400" />
+                            <PowerOff className="w-4 h-4 text-amber-600" />
                           ) : (
-                            <Power className="w-4 h-4 text-emerald-400" />
+                            <Power className="w-4 h-4 text-emerald-600" />
                           )}
                         </Button>
                         <Button

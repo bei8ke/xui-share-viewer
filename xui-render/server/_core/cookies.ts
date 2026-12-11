@@ -43,7 +43,10 @@ export function getSessionCookieOptions(
     httpOnly: true,
     path: "/",
 
-    secure: true,
-    sameSite: "Lax", // 使用 Lax 提高兼容性，Render 域名通常不需要 None
+    // Secure cookie 只在 HTTPS 下才发：测试站是 http://IP:端口，
+    // 浏览器不会保存/发送 Secure cookie，导致登录成功后又跳回登录页。
+    // Render 是 HTTPS（经 X-Forwarded-Proto 判断），仍会发 Secure。
+    secure: isSecureRequest(req),
+    sameSite: "lax", // 使用 Lax 提高兼容性，Render 域名通常不需要 None
   };
 }

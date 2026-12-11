@@ -31,6 +31,25 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 }
 
 async function startServer() {
+  // Render 免费版没有 shell，无法手动跑 drizzle-kit migrate；
+  // 设 AUTO_MIGRATE=1 时，启动时自动执行 ./drizzle 下待执行的迁移。
+  // 只在测试服务开启，生产部署时不设此变量。
+  if (process.env.AUTO_MIGRATE === "1") {
+    try {
+      const { getDb } = await import("../db");
+      const { migrate } = await import("drizzle-orm/mysql2/migrator");
+      const db = await getDb();
+      if (db) {
+        await migrate(db, { migrationsFolder: "./drizzle" });
+        console.log("[Database] Auto-migrations applied");
+      } else {
+        console.warn("[Database] AUTO_MIGRATE is on but DATABASE_URL is missing, skipped");
+      }
+    } catch (error) {
+      console.error("[Database] Auto-migration failed:", error);
+    }
+  }
+
   const app = express();
   const server = createServer(app);
   // Configure body parser with larger size limit for file uploads

@@ -1,20 +1,62 @@
 {
-  "version": "7",
   "dialect": "mysql",
   "entries": [
     {
+      "breakpoints": true,
       "idx": 0,
-      "version": "5",
-      "when": 1781606480567,
       "tag": "0000_red_maddog",
-      "breakpoints": true
+      "version": "5",
+      "when": 1781606480567
     },
     {
+      "breakpoints": true,
       "idx": 1,
-      "version": "5",
-      "when": 1781606623811,
       "tag": "0001_mature_jazinda",
-      "breakpoints": true
+      "version": "5",
+      "when": 1781606623811
+    },
+    {
+      "breakpoints": true,
+      "idx": 2,
+      "tag": "0002_group_token_dedup",
+      "version": "5",
+      "when": 1790000000000
+    },
+    {
+      "breakpoints": true,
+      "idx": 3,
+      "tag": "0003_cloud_sync_settings",
+      "version": "5",
+      "when": 1796116800000
+    },
+    {
+      "breakpoints": true,
+      "idx": 4,
+      "tag": "0004_multi_qr_links",
+      "version": "5",
+      "when": 1797000000000
+    },
+    {
+      "breakpoints": true,
+      "idx": 5,
+      "tag": "0005_sync_jobs",
+      "version": "5",
+      "when": 1797500000000
+    },
+    {
+      "breakpoints": true,
+      "idx": 6,
+      "tag": "0006_shop_links",
+      "version": "5",
+      "when": 1798000000000
+    },
+    {
+      "breakpoints": true,
+      "idx": 7,
+      "tag": "0007_panel_key_conflicts",
+      "version": "5",
+      "when": 1798500000000
     }
-  ]
+  ],
+  "version": "7"
 }

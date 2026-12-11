@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export default function Links() {
       // 自动复制新链接
       if (data.groupToken) {
         const newLink = `${window.location.origin}/s/${data.groupToken}`;
-        navigator.clipboard.writeText(newLink).catch(() => {});
+        void copyTextToClipboard(newLink);
         toast.info("新链接已自动复制到剪贴板");
       }
     },
@@ -66,12 +67,8 @@ export default function Links() {
 
   const copyLink = async (groupToken: string) => {
     const link = `${window.location.origin}/s/${groupToken}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success("链接已复制");
-    } catch {
-      toast.error("复制失败");
-    }
+    if (await copyTextToClipboard(link)) toast.success("链接已复制");
+    else toast.error("复制失败");
   };
 
   const openLink = (groupToken: string) => {
@@ -101,7 +98,7 @@ export default function Links() {
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-20 rounded-xl bg-white/5 animate-pulse" />
+            <div key={i} className="h-20 rounded-xl bg-zinc-100 animate-pulse" />
           ))}
         </div>
       ) : groups.length === 0 ? (
@@ -115,7 +112,7 @@ export default function Links() {
             return (
               <div
                 key={group.id}
-                className="p-4 rounded-xl border border-white/10 bg-white/5 space-y-3"
+                className="p-4 rounded-xl border border-zinc-200 bg-zinc-100 space-y-3"
               >
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="flex items-center gap-3">
@@ -123,11 +120,11 @@ export default function Links() {
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{group.customerName}</span>
                         {group.status === "active" ? (
-                          <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30 text-xs">
+                          <Badge className="bg-emerald-50 text-emerald-600 border-emerald-200 text-xs">
                             活跃
                           </Badge>
                         ) : (
-                          <Badge className="bg-red-500/20 text-red-400 border-red-500/30 text-xs">
+                          <Badge className="bg-red-50 text-red-600 border-red-200 text-xs">
                             已禁用
                           </Badge>
                         )}
@@ -153,7 +150,7 @@ export default function Links() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 text-amber-400 border-amber-500/30 hover:bg-amber-500/10"
+                      className="h-8 text-amber-600 border-amber-200 hover:bg-amber-50"
                       onClick={() => setRegenerateTarget({ id: group.id, customerName: group.customerName })}
                     >
                       <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
@@ -193,9 +190,9 @@ export default function Links() {
                       }
                     >
                       {group.status === "active" ? (
-                        <PowerOff className="w-4 h-4 text-amber-400" />
+                        <PowerOff className="w-4 h-4 text-amber-600" />
                       ) : (
-                        <Power className="w-4 h-4 text-emerald-400" />
+                        <Power className="w-4 h-4 text-emerald-600" />
                       )}
                     </Button>
                   </div>

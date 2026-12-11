@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,12 +79,11 @@ export default function ApiKeys() {
 
   const handleCopyKey = async () => {
     if (!createdKey) return;
-    try {
-      await navigator.clipboard.writeText(createdKey);
+    if (await copyTextToClipboard(createdKey)) {
       setCopied(true);
       toast.success("密钥已复制");
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error("复制失败");
     }
   };
@@ -117,25 +117,25 @@ export default function ApiKeys() {
       </div>
 
       {/* 使用说明 */}
-      <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm">
-        <p className="font-medium text-blue-300 mb-1">本地端配置说明</p>
-        <p className="text-blue-200/70 text-xs leading-relaxed">
+      <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm">
+        <p className="font-medium text-blue-700 mb-1">本地端配置说明</p>
+        <p className="text-blue-700/70 text-xs leading-relaxed">
           在本地端工具的配置文件中填入 API 密钥和服务地址：
           <br />
-          <code className="font-mono bg-blue-900/30 px-1.5 py-0.5 rounded mt-1 inline-block">
+          <code className="font-mono bg-blue-50 px-1.5 py-0.5 rounded mt-1 inline-block">
             API_URL: {window.location.origin}/api/import
           </code>
           <br />
-          <code className="font-mono bg-blue-900/30 px-1.5 py-0.5 rounded mt-1 inline-block">
+          <code className="font-mono bg-blue-50 px-1.5 py-0.5 rounded mt-1 inline-block">
             API_KEY: xui_xxxxxxxx...（在下方创建）
           </code>
         </p>
       </div>
 
-      <div className="rounded-xl border border-white/10 overflow-hidden">
+      <div className="rounded-xl border border-zinc-200 overflow-hidden">
         <Table>
           <TableHeader>
-            <TableRow className="border-white/10 hover:bg-transparent">
+            <TableRow className="border-zinc-200 hover:bg-transparent">
               <TableHead>名称</TableHead>
               <TableHead>密钥前缀</TableHead>
               <TableHead>状态</TableHead>
@@ -160,7 +160,7 @@ export default function ApiKeys() {
               </TableRow>
             ) : (
               keys.map((key) => (
-                <TableRow key={key.id} className="border-white/10">
+                <TableRow key={key.id} className="border-zinc-200">
                   <TableCell className="font-medium">{key.name}</TableCell>
                   <TableCell>
                     <code className="text-xs font-mono bg-muted px-2 py-1 rounded">
@@ -169,11 +169,11 @@ export default function ApiKeys() {
                   </TableCell>
                   <TableCell>
                     {key.isActive ? (
-                      <Badge className="bg-emerald-500/20 text-emerald-400 border-emerald-500/30">
+                      <Badge className="bg-emerald-50 text-emerald-600 border-emerald-200">
                         启用
                       </Badge>
                     ) : (
-                      <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
+                      <Badge className="bg-red-50 text-red-600 border-red-200">
                         禁用
                       </Badge>
                     )}
@@ -256,8 +256,8 @@ export default function ApiKeys() {
             <>
               <div className="py-4 space-y-4">
                 <div className="flex flex-col items-center gap-3 py-2">
-                  <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center">
-                    <Key className="w-7 h-7 text-emerald-400" />
+                  <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                    <Key className="w-7 h-7 text-emerald-600" />
                   </div>
                   <div className="text-center">
                     <p className="font-semibold">密钥创建成功</p>
@@ -267,15 +267,15 @@ export default function ApiKeys() {
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30">
-                  <p className="text-xs text-amber-400 mb-2 font-medium">⚠️ 仅显示一次</p>
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
+                  <p className="text-xs text-amber-600 mb-2 font-medium">⚠️ 仅显示一次</p>
                   <p className="text-sm font-mono break-all text-foreground">{createdKey}</p>
                 </div>
 
                 <Button className="w-full" onClick={handleCopyKey}>
                   {copied ? (
                     <>
-                      <Check className="w-4 h-4 mr-2 text-emerald-400" />
+                      <Check className="w-4 h-4 mr-2 text-emerald-600" />
                       已复制
                     </>
                   ) : (

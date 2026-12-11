@@ -14,7 +14,7 @@ function StatCard({
   color: string;
 }) {
   return (
-    <Card className="border-white/10 bg-white/5">
+    <Card className="border-zinc-200 bg-zinc-100">
       <CardContent className="p-6">
         <div className="flex items-center justify-between">
           <div>
@@ -38,7 +38,7 @@ export default function Dashboard() {
       <div className="p-6 space-y-6">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-xl bg-white/5 animate-pulse" />
+            <div key={i} className="h-28 rounded-xl bg-zinc-100 animate-pulse" />
           ))}
         </div>
       </div>
@@ -79,7 +79,7 @@ export default function Dashboard() {
         />
       </div>
 
-      <Card className="border-white/10 bg-white/5">
+      <Card className="border-zinc-200 bg-zinc-100">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <BarChart3 className="w-4 h-4" />
@@ -87,21 +87,21 @@ export default function Dashboard() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-white/5">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-zinc-100">
             <span className="w-6 h-6 rounded-full bg-blue-500 text-white text-xs flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
             <p>在「<strong className="text-foreground">所有记录</strong>」页面查看本地端推送的所有批量操作结果，可按「已分配/未分配」筛选。</p>
           </div>
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-white/5">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-zinc-100">
             <span className="w-6 h-6 rounded-full bg-violet-500 text-white text-xs flex items-center justify-center flex-shrink-0 mt-0.5">2</span>
             <p>在「<strong className="text-foreground">分组管理</strong>」页面勾选记录、输入客户名称，创建专属分组并生成客户访问链接。</p>
           </div>
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-white/5">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-zinc-100">
             <span className="w-6 h-6 rounded-full bg-emerald-500 text-white text-xs flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
             <p>在「<strong className="text-foreground">链接管理</strong>」页面复制客户专属链接，或禁用/启用对应链接的访问权限。</p>
           </div>
-          <div className="flex items-start gap-3 p-3 rounded-lg bg-white/5">
+          <div className="flex items-start gap-3 p-3 rounded-lg bg-zinc-100">
             <span className="w-6 h-6 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
-            <p>在「<strong className="text-foreground">API 密钥</strong>」页面生成密钥，配置到本地端工具以推送数据到云端。</p>
+            <p>在本地端工具里用「API 密钥」把批量操作结果推送到查看器，推送前工具会先检查冲突（端口撞键时当场问你是覆盖还是跳过）；记录出现后，在「所有记录」页面查看，端口或服务器变了请先删除旧记录再推送。</p>
           </div>
         </CardContent>
       </Card>

@@ -8,23 +8,32 @@ import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
   addRecordsToGroup,
   createGroup,
+  createShopLink,
   deleteApiKey,
   deleteGroup,
   deleteRecord,
   deleteRecordsBatch,
+  deleteShopLink,
   getAllApiKeys,
   getAllGroups,
   getAllRecords,
   getAllRecordsWithGroups,
+  getAllShopLinks,
+  getEnabledShopLinks,
   getGroupById,
   getGroupByToken,
+  getGroupIdByRecordNode,
   getGroupsWithRecordCount,
+  getRecordById,
   getRecordsByGroupId,
   getRecordsByGroupToken,
+  getSetting,
   getStats,
+  setSetting,
   toggleApiKey,
   updateGroup,
   updateGroupStatus,
+  updateShopLink,
   createApiKey,
   insertRecord,
 } from "./db";
@@ -72,6 +81,7 @@ export const appRouter = router({
           accelerateIp: r.accelerateIp,
           acceleratePort: r.acceleratePort,
           vmessLink: r.vmessLink,
+          vmessLinks: r.vmessLinks ?? null,
           clashLink: r.clashLink,
           protocol: r.protocol,
           status: r.status,
@@ -86,6 +96,11 @@ export const appRouter = router({
           records: safeRecords,
         };
       }),
+
+    // 客户页前端菜单（公开，只读已启用的跳转链接）
+    getShopLinks: publicProcedure.query(async () => {
+      return getEnabledShopLinks();
+    }),
   }),
 
   // ─── Admin: 数据总览 ──────────────────────────────────────────────────────
@@ -261,7 +276,158 @@ export const appRouter = router({
         return { success: true };
       }),
 
+    // 记录分组步骤：自动匹配 或 手动选择分组
+    applySyncGrouping: adminProcedure
+      .input(
+        z.object({
+          recordIds: z.array(z.number()).min(1),
+          mode: z.enum(["auto", "manual"]),
+          groupId: z.number().optional(),
+          customerName: z.string().min(1).max(128).optional(),
+        })
+      )
+      .mutation(async ({ input, ctx }) => {
+        const grouped = new Map<number, { groupId: number; customerName: string; groupToken: string; count: number }>();
+        const unmatched: number[] = [];
+
+        const registerGroup = async (groupId: number) => {
+          if (!grouped.has(groupId)) {
+            const g = await getGroupById(groupId);
+            if (!g) return;
+            grouped.set(groupId, { groupId: g.id, customerName: g.customerName, groupToken: g.groupToken, count: 0 });
+          }
+        };
+
+        if (input.mode === "auto") {
+          // 按 panelId+acceleratePort（服务器 IP + 加速端口）自动匹配已有分组
+          for (const recordId of input.recordIds) {
+            const record = await getRecordById(recordId);
+            if (!record) continue;
+            const groupId = await getGroupIdByRecordNode(record.panelId, record.acceleratePort);
+            if (!groupId) {
+              unmatched.push(recordId);
+              continue;
+            }
+            await addRecordsToGroup(groupId, [recordId]);
+            await registerGroup(groupId);
+            grouped.get(groupId)!.count += 1;
+          }
+        } else {
+          // 手动选择：指定已有分组，或新建分组
+          let groupId = input.groupId;
+          if (!groupId) {
+            if (!input.customerName) {
+              throw new TRPCError({ code: "BAD_REQUEST", message: "请选择已有分组或输入新客户名称" });
+            }
+            const groupToken = nanoid(32);
+            await createGroup({
+              customerName: input.customerName,
+              groupToken,
+              description: "后台创建",
+              createdBy: ctx.user.openId,
+            });
+            const created = await getGroupByToken(groupToken);
+            if (!created) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "分组创建失败" });
+            groupId = created.id;
+          } else {
+            const existing = await getGroupById(groupId);
+            if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "分组不存在" });
+          }
+          await addRecordsToGroup(groupId, input.recordIds);
+          await registerGroup(groupId);
+          grouped.get(groupId)!.count = input.recordIds.length;
+        }
+
+        return {
+          success: true,
+          // 客户链接由前端用 window.location.origin + groupToken 拼接
+          groups: Array.from(grouped.values()),
+          unmatchedRecordIds: unmatched,
+        };
+      }),
+
     // ─── 手动录入节点 ──────────────────────────────────────────────────────
+    // ─── 前端菜单（方案 A 跳转菜单）─────────────────────────────────────────
+    // 后台配置客户页显示的跳转按钮：名称 / 链接 / 图标 / 排序 / 开关。
+    // 只做跳转，不经手钱、不存订单。
+    listShopLinks: adminProcedure.query(async () => {
+      return getAllShopLinks();
+    }),
+
+    // 前端菜单总开关：是否在客户页显示菜单入口（默认显示；关闭后客户页不显示，配置保留）
+    getFrontendMenuVisible: adminProcedure.query(async () => {
+      const value = await getSetting("frontend_menu_visible");
+      return { visible: value !== "0" && value !== "false" };
+    }),
+
+    setFrontendMenuVisible: adminProcedure
+      .input(z.object({ visible: z.boolean() }))
+      .mutation(async ({ input }) => {
+        await setSetting("frontend_menu_visible", input.visible ? "1" : "0");
+        return { success: true };
+      }),
+
+    createShopLink: adminProcedure
+      .input(
+        z.object({
+          name: z.string().min(1).max(64),
+          url: z
+            .string()
+            .min(1)
+            .max(2048)
+            .refine((v) => v.startsWith("http://") || v.startsWith("https://"), {
+              message: "链接必须以 http:// 或 https:// 开头",
+            }),
+          icon: z.enum(["store", "shopping-bag", "message", "link", "external", "gift"]).default("store"),
+          sortOrder: z.number().int().min(0).max(9999).default(0),
+          enabled: z.boolean().default(true),
+        })
+      )
+      .mutation(async ({ input }) => {
+        await createShopLink({
+          name: input.name.trim(),
+          url: input.url.trim(),
+          icon: input.icon,
+          sortOrder: input.sortOrder,
+          enabled: input.enabled,
+        });
+        return { success: true };
+      }),
+
+    updateShopLink: adminProcedure
+      .input(
+        z.object({
+          linkId: z.number(),
+          name: z.string().min(1).max(64).optional(),
+          url: z
+            .string()
+            .min(1)
+            .max(2048)
+            .refine((v) => v.startsWith("http://") || v.startsWith("https://"), {
+              message: "链接必须以 http:// 或 https:// 开头",
+            })
+            .optional(),
+          icon: z.enum(["store", "shopping-bag", "message", "link", "external", "gift"]).optional(),
+          sortOrder: z.number().int().min(0).max(9999).optional(),
+          enabled: z.boolean().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const { linkId, ...fields } = input;
+        const data: Record<string, unknown> = { ...fields };
+        if (typeof data.name === "string") data.name = (data.name as string).trim();
+        if (typeof data.url === "string") data.url = (data.url as string).trim();
+        await updateShopLink(linkId, data as Parameters<typeof updateShopLink>[1]);
+        return { success: true };
+      }),
+
+    deleteShopLink: adminProcedure
+      .input(z.object({ linkId: z.number() }))
+      .mutation(async ({ input }) => {
+        await deleteShopLink(input.linkId);
+        return { success: true };
+      }),
+
     addManualRecord: adminProcedure
       .input(
         z.object({
@@ -280,11 +446,12 @@ export const appRouter = router({
         else if (linkLower.startsWith("ss://")) protocol = "shadowsocks";
         else if (linkLower.startsWith("ssr://")) protocol = "shadowsocksr";
 
-        // 手动录入节点使用唯一占位 accelerateIp，避免触发唯一约束冲突
+        // 手动录入节点使用唯一占位 accelerateIp / panelId，避免触发唯一约束冲突
+        // （记录身份键为 panelId + acceleratePort；panelId 若固定写 "manual"、端口固定为 0，多条会撞键互相覆盖）
         const uniqueIp = `manual_${nanoid(12)}`;
 
         const result = await insertRecord({
-          panelId: "manual",
+          panelId: uniqueIp,
           inboundId: 0,
           remark: input.remark,
           accelerateIp: uniqueIp,
